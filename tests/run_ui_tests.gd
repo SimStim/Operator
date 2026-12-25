@@ -420,6 +420,32 @@ func _test_input_locks() -> void:
 	t.eq(screen.mode, UI.AUTO_FINISHING, "Back ignored while AUTO_FINISHING")
 	await _free_screen(screen)
 
+	# Immediate garage exit visual for a queued tap: bus starts moving out of
+	# the garage at tap time while the previous cascade is still resolving, and
+	# only shows up in the terminal when its queue turn comes.
+	screen = await _spawn_screen(clock, false)
+	screen.animation_speed_scale = 1.0
+	level = screen.level
+	var queued_vv: Control = screen._vehicle_views["v1"]
+	var queued_base: Vector2 = queued_vv.position
+	screen.request_dispatch("v0")
+	await process_frame
+	screen.request_dispatch("v1")
+	t.eq(str((screen._visual_vehicle_state.get("v1", {}) as Dictionary).get("location", "")), "transit", "queued legal bus starts exiting garage immediately on tap")
+	await create_timer(0.05).timeout
+	t.eq(screen.mode, UI.RESOLVING, "previous cascade still resolving while queued bus exits garage")
+	t.check(queued_vv.position.distance_to(queued_base) > 0.1, "queued bus visibly moving out of garage before it can park")
+	var immediate_frames: int = await _wait_ui_idle(screen, 1200)
+	t.check(immediate_frames < 1200, "immediate-exit queued dispatch completes")
+	t.eq(screen.mode, UI.READY, "immediate-exit queue returns READY")
+	t.eq(screen.state.action_count, 2, "both v0 and queued v1 dispatched")
+	var exp_cache2: Dictionary = Solver.new_cache()
+	var e0 = Core.apply_action(level, Core.initial_state(level), "v0", {"solver_cache": exp_cache2})
+	var e1 = Core.apply_action(level, e0.state_after, "v1", {"solver_cache": exp_cache2})
+	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, e1.state_after), "immediate-exit queued actions match core sequence")
+	_assert_visual_sync(screen, "after immediate-exit queued dispatch")
+	await _free_screen(screen)
+
 
 func _test_auto_finish_and_restart() -> void:
 	var now: Array = [0]

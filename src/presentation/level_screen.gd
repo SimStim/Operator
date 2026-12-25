@@ -42,8 +42,12 @@ var last_feedback_kind: String = ""
 var demo_mode: bool = false
 var demo_loop: bool = true
 var _demo_internal_call: bool = false
-var _dispatch_queue: Array[String] = []
+var _dispatch_queue: Array = []  # queued {vehicle_id, previous_state, result, pre_exit, cue_played}
 var _dispatch_processing: bool = false
+var _preview_state: RefCounted = null
+var _preview_terminal: bool = false
+var _pre_exit_vehicles: Dictionary = {}  # vid -> true while visually exiting garage ahead of queued turn
+var _pre_exit_tweens: Dictionary = {}  # vid -> Tween
 
 var save_store_override: RefCounted = null
 var save_store: RefCounted = null
@@ -465,6 +469,76 @@ func _restart_level() -> void:
 func _clear_dispatch_queue() -> void:
 	_dispatch_queue.clear()
 	_dispatch_processing = false
+	_preview_state = null
+	_preview_terminal = false
+	_cancel_all_pre_exits()
+
+
+func _cancel_pre_exit(vehicle_id: String) -> void:
+	_pre_exit_vehicles.erase(vehicle_id)
+	if _pre_exit_tweens.has(vehicle_id):
+		var tw: Tween = _pre_exit_tweens[vehicle_id]
+		if tw != null and tw.is_valid() and tw.is_running():
+			tw.kill()
+		_pre_exit_tweens.erase(vehicle_id)
+
+
+func _cancel_all_pre_exits() -> void:
+	for vid in _pre_exit_tweens.keys():
+		var tw: Tween = _pre_exit_tweens[vid]
+		if tw != null and tw.is_valid() and tw.is_running():
+			tw.kill()
+	_pre_exit_tweens.clear()
+	_pre_exit_vehicles.clear()
+
+
+func _on_pre_exit_finished(vid: String, tw: Tween) -> void:
+	if not _pre_exit_tweens.has(vid) or _pre_exit_tweens.get(vid) != tw:
+		return
+	_pre_exit_tweens.erase(vid)
+	var vv: Control = _vehicle_views.get(vid)
+	if vv != null and str((_visual_vehicle_state.get(vid, {}) as Dictionary).get("location", "")) == "transit":
+		vv.visible = false
+		vv.modulate = Color.WHITE
+		vv.scale = Vector2.ONE
+		vv.queue_redraw()
+
+
+func _start_pre_exit_visual(vehicle_id: String, state_before: RefCounted) -> bool:
+	## A queued legal dispatch starts leaving the garage immediately on tap,
+	## like the overlapped exits of auto-play; its parking arrival is played
+	## later, one bus at a time, when its queue turn comes.
+	if instant_animations:
+		_visual_vehicle_state[vehicle_id] = {"location": "transit", "bay": -1, "onboard": 0}
+		_pre_exit_vehicles[vehicle_id] = true
+		var vv_i: Control = _vehicle_views.get(vehicle_id)
+		if vv_i != null:
+			vv_i.visible = false
+		return true
+	var vv: Control = _vehicle_views.get(vehicle_id)
+	if vv == null or not vv.visible or vv.get_parent() != _garage_layer:
+		return false
+	var idx: int = level.vehicle_index(vehicle_id)
+	if idx < 0:
+		return false
+	var clear_res: Dictionary = Core.clear_corridor(level, state_before, vehicle_id)
+	var angle_deg: int = int(level.vehicles[idx].pose_angle)
+	if bool(clear_res.get("ok", false)):
+		angle_deg = int(clear_res.get("angle", angle_deg))
+	var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
+	var metrics: Dictionary = board_view.layout_metrics()
+	var garage_rect: Rect2 = metrics["garage_rect"]
+	var exit_distance: float = garage_rect.size.length() + vv.size.length() + 100.0
+	var out_pos: Vector2 = vv.position + vec * exit_distance
+	var tscale: float = max(0.05, animation_speed_scale)
+	_visual_vehicle_state[vehicle_id] = {"location": "transit", "bay": -1, "onboard": 0}
+	_pre_exit_vehicles[vehicle_id] = true
+	vv.set_hint_highlight(false)
+	var tw: Tween = create_tween()
+	_pre_exit_tweens[vehicle_id] = tw
+	tw.tween_property(vv, "position", out_pos, 0.18 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.finished.connect(_on_pre_exit_finished.bind(vehicle_id, tw))
+	return true
 
 
 func _exit_demo() -> void:
@@ -500,9 +574,9 @@ func _start_demo_playback() -> void:
 
 func request_dispatch(vehicle_id: String) -> void:
 	## Accepts bus taps at any active time: immediately when READY, or queued
-	## while a cascade/feedback animation is resolving and then dispatched one
-	## by one (same sequential terminal arrivals as auto-play). Taps on active
-	## overlays/end states are ignored.
+	## while a cascade/feedback animation is resolving. A queued legal bus
+	## immediately starts driving out of the garage; its parking arrival is
+	## played later, one bus at a time, when its queue turn comes.
 	if demo_mode and not _demo_internal_call:
 		return
 	if level == null or state == null:
@@ -511,35 +585,93 @@ func request_dispatch(vehicle_id: String) -> void:
 		return
 	var busy: bool = _dispatch_processing or _feedback_busy or mode == UI.RESOLVING
 	if busy:
-		if _dispatch_queue.has(vehicle_id) or not _vehicle_views.has(vehicle_id):
-			return
-		var vs: Dictionary = _visual_vehicle_state.get(vehicle_id, {})
-		if str(vs.get("location", "")) != "garage":
-			return
-		_dispatch_queue.append(vehicle_id)
+		_enqueue_dispatch(vehicle_id)
 		return
+	_clear_hint_visuals(true)
 	_dispatch_processing = true
-	_dispatch_queue.append(vehicle_id)
-	while not _dispatch_queue.is_empty():
-		var next_vid: String = _dispatch_queue.pop_front()
-		await _execute_dispatch(next_vid)
-		if mode != UI.READY:
-			_dispatch_queue.clear()
-			break
+	await _execute_fresh_dispatch(vehicle_id)
+	while mode == UI.READY and not _dispatch_queue.is_empty():
+		var entry: Dictionary = _dispatch_queue.pop_front()
+		await _execute_queued_entry(entry)
+	if mode != UI.READY:
+		_dispatch_queue.clear()
 	_dispatch_processing = false
 
 
-func _execute_dispatch(vehicle_id: String) -> void:
-	# Any gameplay input clears a Call Frank highlight/quip.
+func _enqueue_dispatch(vehicle_id: String) -> bool:
+	if not _vehicle_views.has(vehicle_id):
+		return false
+	for raw_entry in _dispatch_queue:
+		if str((raw_entry as Dictionary).get("vehicle_id", "")) == vehicle_id:
+			return false
+	var vs: Dictionary = _visual_vehicle_state.get(vehicle_id, {})
+	if str(vs.get("location", "")) != "garage":
+		return false
+	if _preview_terminal:
+		return false
+	# Precompute the queued action against the logical state after all already
+	# accepted actions (Core remains the sole rules authority). The same result
+	# is replayed later when this queue entry gets its visual turn.
+	var previous_state: RefCounted = _preview_state if _preview_state != null else state
+	if previous_state == null:
+		return false
+	var result = Core.apply_action(level, previous_state, vehicle_id, {"solver_cache": solver_cache})
 	_clear_hint_visuals(true)
+	var entry: Dictionary = {
+		"vehicle_id": vehicle_id,
+		"previous_state": previous_state,
+		"result": result,
+		"pre_exit": false,
+		"cue_played": false,
+	}
+	if result.ok:
+		_preview_state = result.state_after
+		_preview_terminal = result.outcome != GameState.OUTCOME_ONGOING
+		if _start_pre_exit_visual(vehicle_id, previous_state):
+			entry["pre_exit"] = true
+			entry["cue_played"] = true
+			if audio_service != null:
+				audio_service.play_cue("dispatch")
+	_dispatch_queue.append(entry)
+	return true
+
+
+func _execute_fresh_dispatch(vehicle_id: String) -> void:
+	var previous_state: RefCounted = state
 	var solver_t0: int = Time.get_ticks_usec()
-	var result = Core.apply_action(level, state, vehicle_id, {"solver_cache": solver_cache})
+	var result = Core.apply_action(level, previous_state, vehicle_id, {"solver_cache": solver_cache})
 	var solver_usec: int = Time.get_ticks_usec() - solver_t0
 	if perf_probe_enabled:
 		print("OPERATOR_PERF action vehicle=%s ok=%s outcome=%s usec=%d cache_winnable=%d" % [
 			vehicle_id, str(result.ok), str(result.outcome), solver_usec,
 			(solver_cache.get("winnable", {}) as Dictionary).size(),
 		])
+	_preview_state = result.state_after if result.ok else previous_state
+	_preview_terminal = result.ok and result.outcome != GameState.OUTCOME_ONGOING
+	await _run_dispatch_result(vehicle_id, previous_state, result, false, false)
+
+
+func _execute_queued_entry(entry: Dictionary) -> void:
+	var vehicle_id: String = str(entry.get("vehicle_id", ""))
+	var previous_state: RefCounted = entry.get("previous_state", null)
+	var result = entry.get("result", null)
+	var pre_exit: bool = bool(entry.get("pre_exit", false))
+	var cue_played: bool = bool(entry.get("cue_played", false))
+	if pre_exit:
+		_cancel_pre_exit(vehicle_id)
+		var vv: Control = _vehicle_views.get(vehicle_id)
+		if vv != null:
+			vv.visible = false
+	await _run_dispatch_result(vehicle_id, previous_state, result, pre_exit, cue_played)
+
+
+func _run_dispatch_result(
+	vehicle_id: String,
+	previous_state: RefCounted,
+	result: RefCounted,
+	skip_garage_exit: bool,
+	cue_already_played: bool
+) -> void:
 	if not result.ok:
 		await _handle_rejected_action(vehicle_id, result)
 		sequence_finished.emit()
@@ -547,9 +679,8 @@ func _execute_dispatch(vehicle_id: String) -> void:
 
 	if not run_timer.is_started() and not demo_mode:
 		run_timer.start()
-	if audio_service != null:
+	if audio_service != null and not cue_already_played:
 		audio_service.play_cue("dispatch")
-	var previous_state = state
 	var outcome: int = result.outcome
 	if outcome == GameState.OUTCOME_AUTO_FINISH \
 			or outcome == GameState.OUTCOME_WIN \
@@ -564,7 +695,7 @@ func _execute_dispatch(vehicle_id: String) -> void:
 	_visual_queues_remaining = _compute_queues_remaining(_visual_feed_cursor)
 	_apply_visuals_to_board()
 
-	await _play_events(result.events, false)
+	await _play_events(result.events, skip_garage_exit)
 	_apply_state_to_view(result.state_after)
 
 	if outcome == GameState.OUTCOME_AUTO_FINISH:
@@ -746,6 +877,9 @@ func _finish_vault() -> void:
 
 func _finish_run(outcome: int) -> void:
 	_dispatch_queue.clear()
+	_preview_state = null
+	_preview_terminal = false
+	_cancel_all_pre_exits()
 	run_outcome = outcome
 	final_elapsed_ms = run_timer.elapsed_ms()
 	if outcome == GameState.OUTCOME_WIN:
@@ -935,6 +1069,7 @@ func _animate_vehicle_dispatched(ev: Dictionary, auto_finish_phase: bool, speed:
 	var vv: Control = _vehicle_views.get(vid)
 	if vv == null:
 		return
+	_cancel_pre_exit(vid)
 	_visual_vehicle_state[vid] = {"location": "parking", "bay": bay, "onboard": 0}
 	var footprint := Vector2i(level.vehicles[idx].length, level.vehicles[idx].width)
 	var vis: Dictionary = board_view.parking_vehicle_visual(bay, footprint)
@@ -1178,6 +1313,12 @@ func _apply_state_to_view(new_state: RefCounted) -> void:
 	for i in range(level.vehicles.size()):
 		var v = level.vehicles[i]
 		var vv: Control = _vehicle_views[v.id]
+		if _pre_exit_vehicles.has(v.id):
+			# A queued legal bus may already be driving out of the garage while
+			# the previous action's state is being applied; keep its visual
+			# transit untouched until its own queue turn brings it to parking.
+			_visual_vehicle_state[v.id] = {"location": "transit", "bay": -1, "onboard": 0}
+			continue
 		if (state.garage_mask & (1 << i)) != 0:
 			_visual_vehicle_state[v.id] = {"location": "garage", "bay": -1, "onboard": 0}
 		elif parked_by_index.has(i):
@@ -1257,6 +1398,9 @@ func _position_vehicle_views_from_visual() -> void:
 			var bay: int = int(vs.get("bay", 0))
 			var footprint := Vector2i(level.vehicles[idx2].length, level.vehicles[idx2].width)
 			_place_vehicle_in_parking(vv, bay, footprint)
+		elif loc == "transit":
+			# Pre-exit tween owns this view until its queued turn takes over.
+			continue
 		else:
 			vv.visible = false
 		vv.queue_redraw()
