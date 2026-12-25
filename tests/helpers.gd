@@ -1,6 +1,5 @@
 extends RefCounted
 ## Shared fixtures and independent brute-force oracles for tests.
-## The oracles intentionally avoid Solver and Geometry corridor derivation.
 
 const LevelDef = preload("res://src/core/level_def.gd")
 const GameState = preload("res://src/core/game_state.gd")
@@ -8,6 +7,7 @@ const VehicleTypes = preload("res://src/core/vehicle_types.gd")
 const Rules = preload("res://src/core/rules.gd")
 const Core = preload("res://src/core/core.gd")
 const Geometry = preload("res://src/core/geometry.gd")
+const Trig = preload("res://src/core/trig_table.gd")
 
 const TYPES_PATH: String = "res://data/vehicle_types.json"
 const EXAMPLE_PATH: String = "res://data/levels/proto-example.json"
@@ -37,7 +37,7 @@ static func parse_level(data: Dictionary, capacities: Dictionary = {}) -> LevelD
 
 
 static func simple_level(specs: Array, queues: Array, pattern: Array, waiting: int, parking: int) -> LevelDef:
-	## All vehicles in non-overlapping rows at x=0 with an empty right corridor.
+	## All vehicles side-by-side facing up (270°) with clear forward corridors.
 	var color_order: Array[String] = []
 	var color_seen: Dictionary = {}
 	for q in queues:
@@ -62,23 +62,43 @@ static func simple_level(specs: Array, queues: Array, pattern: Array, waiting: i
 			"type": "test",
 			"color": str(spec2["color"]),
 			"capacity": int(spec2["capacity"]),
-			"exitPaths": [[]],
-			"layout": {"x": 0, "y": i, "width": 1, "height": 1, "exitDirections": ["right"]},
+			"exitPaths": [],
+			"pose": {
+				"x": 50 + i * 55,
+				"y": 100,
+				"angle": 270,
+				"length": 60,
+				"width": 30,
+			},
 		})
 	var data: Dictionary = {
-		"schemaVersion": 1,
-		"rulesVersion": 1,
+		"schemaVersion": 2,
+		"rulesVersion": 2,
 		"id": "test-level",
 		"title": "Test Level",
 		"tier": "tutorial",
 		"colors": colors_json,
-		"garage": {"width": 1, "height": max(1, specs.size())},
+		"garage": {"width": 120 + specs.size() * 55, "height": 200},
 		"feed": {"pattern": pattern, "queues": queues},
 		"waitingSlots": waiting,
 		"parkingBays": parking,
 		"vehicles": vehicles_json,
 	}
 	return parse_level(data)
+
+
+static func fill_exit_paths(data: Dictionary) -> Dictionary:
+	## Mutates `data` to set each vehicle's flat exitPaths from pose geometry.
+	var temp: Dictionary = data.duplicate(true)
+	for v in temp.get("vehicles", []):
+		v["exitPaths"] = []
+	var parsed: Dictionary = LevelDef.from_dict(temp)
+	if not bool(parsed.get("ok", false)):
+		return data
+	var level = parsed["level"]
+	for i in range(level.vehicles.size()):
+		data["vehicles"][i]["exitPaths"] = Geometry.forward_blocker_ids(level, i)
+	return data
 
 
 static func replay(level: LevelDef, actions: Array, options: Dictionary = {}) -> Dictionary:
@@ -100,110 +120,103 @@ static func events_signature(events: Array) -> String:
 	return JSON.stringify(events)
 
 
-
-static func derive_exit_paths_raw(data: Dictionary) -> Array:
-	## Independent raw-dict corridor derivation for building test fixtures.
-	var garage: Dictionary = data["garage"]
-	var gw: int = int(garage["width"])
-	var gh: int = int(garage["height"])
-	var vehicles: Array = data["vehicles"]
-	var result: Array = []
-	for i in range(vehicles.size()):
-		var v: Dictionary = vehicles[i]
-		var layout: Dictionary = v["layout"]
-		var vx: int = int(layout["x"])
-		var vy: int = int(layout["y"])
-		var vw: int = int(layout["width"])
-		var vh: int = int(layout["height"])
-		var per_vehicle: Array = []
-		for raw_dir in layout["exitDirections"]:
-			var direction: String = str(raw_dir)
-			var cells: Dictionary = {}
-			match direction:
-				"left":
-					for x in range(0, vx):
-						for y in range(vy, vy + vh):
-							cells[Vector2i(x, y)] = true
-				"right":
-					for x in range(vx + vw, gw):
-						for y in range(vy, vy + vh):
-							cells[Vector2i(x, y)] = true
-				"up":
-					for y in range(0, vy):
-						for x in range(vx, vx + vw):
-							cells[Vector2i(x, y)] = true
-				"down":
-					for y in range(vy + vh, gh):
-						for x in range(vx, vx + vw):
-							cells[Vector2i(x, y)] = true
-			var blockers: Array = []
-			for j in range(vehicles.size()):
-				if j == i:
-					continue
-				var b: Dictionary = vehicles[j]
-				var bl: Dictionary = b["layout"]
-				var bx: int = int(bl["x"])
-				var by: int = int(bl["y"])
-				var bw: int = int(bl["width"])
-				var bh: int = int(bl["height"])
-				var hit: bool = false
-				for x2 in range(bx, bx + bw):
-					for y2 in range(by, by + bh):
-						if cells.has(Vector2i(x2, y2)):
-							hit = true
-							break
-					if hit:
-						break
-				if hit:
-					blockers.append(str(b["id"]))
-			per_vehicle.append(blockers)
-		result.append(per_vehicle)
-	return result
+static func _float_corners(v: RefCounted) -> Array:
+	var rad: float = deg_to_rad(float(v.pose_angle))
+	var u := Vector2(cos(rad), sin(rad))
+	var perp := Vector2(-u.y, u.x)
+	var center := Vector2(float(v.pose_x), float(v.pose_y))
+	var hl: float = float(v.length) * 0.5
+	var hw: float = float(v.width) * 0.5
+	return [
+		center + u * hl + perp * hw,
+		center + u * hl - perp * hw,
+		center - u * hl - perp * hw,
+		center - u * hl + perp * hw,
+	]
 
 
-static func brute_corridor_blocker_ids(level: LevelDef, vehicle_index: int, direction: String) -> Array[String]:
-	## Independent cell-grid corridor intersection oracle.
-	var cells: Dictionary = {}
-	var v = level.vehicles[vehicle_index]
-	match direction:
-		"left":
-			for x in range(0, v.x):
-				for y in range(v.y, v.y + v.height):
-					cells[Vector2i(x, y)] = true
-		"right":
-			for x in range(v.x + v.width, level.garage_width):
-				for y in range(v.y, v.y + v.height):
-					cells[Vector2i(x, y)] = true
-		"up":
-			for y in range(0, v.y):
-				for x in range(v.x, v.x + v.width):
-					cells[Vector2i(x, y)] = true
-		"down":
-			for y in range(v.y + v.height, level.garage_height):
-				for x in range(v.x, v.x + v.width):
-					cells[Vector2i(x, y)] = true
+static func _float_convex_hull(points: Array) -> Array:
+	var pts: Array = points.duplicate()
+	pts.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return a.x < b.x - 0.000001 or (abs(a.x - b.x) <= 0.000001 and a.y < b.y))
+	var unique: Array = []
+	for p in pts:
+		if unique.is_empty() or unique[unique.size() - 1].distance_to(p) > 1e-7:
+			unique.append(p)
+	if unique.size() <= 2:
+		return unique
+	var cross := func(o: Vector2, a: Vector2, b: Vector2) -> float:
+		return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+	var lower: Array = []
+	for p2 in unique:
+		while lower.size() >= 2 and cross.call(lower[lower.size() - 2], lower[lower.size() - 1], p2) <= 1e-9:
+			lower.pop_back()
+		lower.append(p2)
+	var upper: Array = []
+	for i in range(unique.size() - 1, -1, -1):
+		var p3: Vector2 = unique[i]
+		while upper.size() >= 2 and cross.call(upper[upper.size() - 2], upper[upper.size() - 1], p3) <= 1e-9:
+			upper.pop_back()
+		upper.append(p3)
+	lower.pop_back()
+	upper.pop_back()
+	return lower + upper
+
+
+static func _float_polygons_intersect(a: Array, b: Array) -> bool:
+	# SAT with closed-boundary intersection, tiny tolerance for independent float oracle.
+	for poly in [a, b]:
+		for i in range(poly.size()):
+			var p1: Vector2 = poly[i]
+			var p2: Vector2 = poly[(i + 1) % poly.size()]
+			var edge: Vector2 = p2 - p1
+			if edge.length_squared() < 1e-12:
+				continue
+			var axis := Vector2(-edge.y, edge.x)
+			var amin: float = INF
+			var amax: float = -INF
+			for q in a:
+				var val: float = q.dot(axis)
+				amin = min(amin, val)
+				amax = max(amax, val)
+			var bmin: float = INF
+			var bmax: float = -INF
+			for q2 in b:
+				var val2: float = q2.dot(axis)
+				bmin = min(bmin, val2)
+				bmax = max(bmax, val2)
+			if amax < bmin - 1e-5 or bmax < amin - 1e-5:
+				return false
+	return true
+
+
+static func brute_forward_blocker_ids_float(level: LevelDef, vehicle_index: int) -> Array[String]:
+	## Independent float implementation of forward swept-footprint blockers.
 	var out: Array[String] = []
+	var v = level.vehicles[vehicle_index]
+	var rad: float = deg_to_rad(float(v.pose_angle))
+	var u := Vector2(cos(rad), sin(rad))
+	var corners: Array = _float_corners(v)
+	var far_dist: float = float(level.garage_width + level.garage_height + v.length + v.width + 16)
+	var moved: Array = []
+	for p in corners:
+		moved.append(p + u * far_dist)
+	var all_pts: Array = []
+	all_pts.append_array(corners)
+	all_pts.append_array(moved)
+	var sweep: Array = _float_convex_hull(all_pts)
 	for j in range(level.vehicles.size()):
 		if j == vehicle_index:
 			continue
-		var b = level.vehicles[j]
-		var hit: bool = false
-		for x in range(b.x, b.x + b.width):
-			for y in range(b.y, b.y + b.height):
-				if cells.has(Vector2i(x, y)):
-					hit = true
-					break
-			if hit:
-				break
-		if hit:
-			out.append(b.id)
+		if _float_polygons_intersect(sweep, _float_corners(level.vehicles[j])):
+			out.append(level.vehicles[j].id)
 	return out
 
 
 static func every_nonempty_subset_has_unblocked(level: LevelDef) -> bool:
 	var n: int = level.vehicles.size()
 	if n > 12:
-		return true  # keep brute subset checks on tiny levels
+		return true
 	var total_masks: int = 1 << n
 	for mask in range(1, total_masks):
 		var any_unblocked: bool = false
@@ -240,7 +253,6 @@ static func oracle_winning_action_ids(level: LevelDef, state: GameState) -> Arra
 
 
 static func oracle_count(level: LevelDef, state: GameState, cap: int = 1000000) -> Dictionary:
-	# Tiny-level oracle counts fit in 64-bit integers.
 	if state.is_won():
 		return {"count": "1", "capped": false}
 	var total: int = 0
@@ -259,48 +271,35 @@ static func oracle_count(level: LevelDef, state: GameState, cap: int = 1000000) 
 
 
 static func early_doom_data() -> Dictionary:
-	# A(red) and B(green) are unblocked; C(blue) is blocked by B. Initial waiting blue.
-	# Dispatching A first leaves legal move B but no winning continuation (early doom).
+	# A(red) and B(green) unblocked; C(blue) behind B is blocked by B.
+	# Initial waiting blue; A first leaves legal B but no winning continuation.
 	var data: Dictionary = {
-		"schemaVersion": 1,
-		"rulesVersion": 1,
+		"schemaVersion": 2,
+		"rulesVersion": 2,
 		"id": "early-doom-test",
 		"title": "Early Doom Test",
 		"tier": "tutorial",
 		"colors": ["red", "green", "blue"],
-		"garage": {"width": 2, "height": 2},
+		"garage": {"width": 600, "height": 400},
 		"feed": {"pattern": [0], "queues": [["blue", "red", "green"]]},
 		"waitingSlots": 1,
 		"parkingBays": 2,
 		"vehicles": [
 			{
-				"id": "A",
-				"type": "test",
-				"color": "red",
-				"capacity": 1,
+				"id": "A", "type": "test", "color": "red", "capacity": 1,
 				"exitPaths": [],
-				"layout": {"x": 1, "y": 0, "width": 1, "height": 1, "exitDirections": ["up"]},
+				"pose": {"x": 450, "y": 100, "angle": 270, "length": 80, "width": 40},
 			},
 			{
-				"id": "B",
-				"type": "test",
-				"color": "green",
-				"capacity": 1,
+				"id": "B", "type": "test", "color": "green", "capacity": 1,
 				"exitPaths": [],
-				"layout": {"x": 0, "y": 0, "width": 1, "height": 1, "exitDirections": ["up"]},
+				"pose": {"x": 150, "y": 100, "angle": 270, "length": 80, "width": 40},
 			},
 			{
-				"id": "C",
-				"type": "test",
-				"color": "blue",
-				"capacity": 1,
+				"id": "C", "type": "test", "color": "blue", "capacity": 1,
 				"exitPaths": [],
-				"layout": {"x": 0, "y": 1, "width": 1, "height": 1, "exitDirections": ["up"]},
+				"pose": {"x": 150, "y": 260, "angle": 270, "length": 80, "width": 40},
 			},
 		],
 	}
-	var derived: Array = derive_exit_paths_raw(data)
-	var vehicles: Array = data["vehicles"]
-	for i in range(vehicles.size()):
-		vehicles[i]["exitPaths"] = derived[i]
-	return data
+	return fill_exit_paths(data)

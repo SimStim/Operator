@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 1,
-  "rulesVersion": 1,
+  "schemaVersion": 2,
+  "rulesVersion": 2,
   "id": "proto-example",
   "title": "Proto Example",
   "tier": "tutorial",
@@ -10,8 +10,8 @@
     "green"
   ],
   "garage": {
-    "width": 4,
-    "height": 4
+    "width": 1000,
+    "height": 1000
   },
   "feed": {
     "pattern": [
@@ -49,17 +49,13 @@
       "type": "car",
       "color": "red",
       "capacity": 4,
-      "exitPaths": [
-        []
-      ],
-      "layout": {
-        "x": 2,
-        "y": 0,
-        "width": 2,
-        "height": 1,
-        "exitDirections": [
-          "up"
-        ]
+      "exitPaths": [],
+      "pose": {
+        "x": 500,
+        "y": 130,
+        "angle": 270,
+        "length": 200,
+        "width": 80
       }
     },
     {
@@ -68,18 +64,14 @@
       "color": "blue",
       "capacity": 4,
       "exitPaths": [
-        [
-          "v0"
-        ]
+        "v0"
       ],
-      "layout": {
-        "x": 2,
-        "y": 1,
-        "width": 2,
-        "height": 1,
-        "exitDirections": [
-          "up"
-        ]
+      "pose": {
+        "x": 500,
+        "y": 360,
+        "angle": 270,
+        "length": 200,
+        "width": 80
       }
     },
     {
@@ -88,19 +80,15 @@
       "color": "green",
       "capacity": 4,
       "exitPaths": [
-        [
-          "v0",
-          "v1"
-        ]
+        "v0",
+        "v1"
       ],
-      "layout": {
-        "x": 2,
-        "y": 2,
-        "width": 2,
-        "height": 1,
-        "exitDirections": [
-          "up"
-        ]
+      "pose": {
+        "x": 500,
+        "y": 590,
+        "angle": 270,
+        "length": 200,
+        "width": 80
       }
     },
     {
@@ -109,26 +97,22 @@
       "color": "red",
       "capacity": 4,
       "exitPaths": [
-        [
-          "v0",
-          "v1",
-          "v2"
-        ]
+        "v0",
+        "v1",
+        "v2"
       ],
-      "layout": {
-        "x": 2,
-        "y": 3,
-        "width": 2,
-        "height": 1,
-        "exitDirections": [
-          "up"
-        ]
+      "pose": {
+        "x": 500,
+        "y": 820,
+        "angle": 270,
+        "length": 200,
+        "width": 80
       }
     }
   ],
-  "contentHash": "2ba3280a7ef2df42ae83c9fe5d08ca81ac6a75f7fddf7796a683f7abc498994a",
+  "contentHash": "85deae96bceab67cbf194e9f30807274d03ae6b188139875ae3e24a7ec672bc1",
   "solver": {
-    "solvedWithRulesVersion": 1,
+    "solvedWithRulesVersion": 2,
     "winnable": true,
     "witness": [
       "v0",

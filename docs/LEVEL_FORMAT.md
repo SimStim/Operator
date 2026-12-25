@@ -1,15 +1,15 @@
-# Operator — Level Data Format (draft v1)
+# Operator — Level Data Format v2
 
-**Status:** v1 format tied to `schemaVersion = 1` and `rulesVersion = 1`, finalised with the Milestone 1 core module. Shipped levels are immutable data files; the game never generates or edits levels at runtime. The validated illustrative level lives at `data/levels/proto-example.json`.
+**Status:** `schemaVersion = 2` tied to `rulesVersion = 2` (2026-12-25 revision: oriented arbitrary-angle garage poses and forward exit corridors). Shipped levels are immutable data files; the game never generates or edits levels at runtime. Validated levels live at `data/levels/proto-example.json` and `data/levels/prototype-01.json`.
 
 ---
 
 ## 1. Design principles
 
 - **Self-contained gameplay data.** A level file plus the vehicle-type table contains everything the rules engine needs. Art/theme metadata is separate from logical blocking.
-- **Geometry drives blocking.** Each vehicle has a garage footprint and allowed straight-line exit corridors to the screen edges. `exitPaths` records, per allowed corridor, which other garage vehicles intersect it. The validator recomputes these blockers from the layout and rejects any mismatch.
-- **Solver fields are build artefacts.** `solver`, `contentHash` and difficulty metrics are written by tooling and verified again in CI. The client reads them for level selection and optional QA; the runtime rules never trust them to decide legality.
-- **Immutable IDs.** A shipped level is never edited in place. Any gameplay data change produces a new `contentHash` and requires re-verification. If the puzzle players see changes, give it a new `id`.
+- **Oriented geometry drives blocking.** Each vehicle has an oriented rectangular footprint and facing angle in a rectangular garage design space. Its single forward exit corridor is the sweep of that footprint along its facing angle to the garage boundary. `exitPaths` records the exact blocker set derived from that geometry; the validator recomputes and verifies it.
+- **Solver fields are build artefacts.** `solver`, `contentHash` and difficulty metrics are written by tooling and verified again in CI. The runtime rules never trust them to decide legality.
+- **Immutable IDs.** A shipped level is never edited in place. Any gameplay data change produces a new `contentHash` and requires re-verification. If players could have solved the old version, give it a new `id`.
 - **No hidden counts in presentation.** Numeric totals in the file are internal data and must never leak into the in-play HUD.
 - **Theme-independent colours.** Levels refer only to logical colour IDs. Themes map those IDs to display colours and symbols; the level does not know which theme is active.
 
@@ -19,9 +19,10 @@
 
 - Levels live under `data/levels/<id>.json`.
 - IDs are lowercase kebab-case and stable: `tutorial-01`, `easy-004`, `hard-017`, `expert-003`.
-- Level packs are ordered index files under `data/packs/<pack>.json` (added when the content pipeline exists). Free and paid editions use different pack manifests, not different level formats.
-- Vehicle type definitions live in `data/vehicle_types.json` (art + capacity class: provisional types include car, minibus, coaster, long bus and double-decker).
-- Theme resources live under `data/themes/<theme-id>/` and map logical colour IDs to display colours, icon shapes and optional renderer/sprite overrides.
+- Level packs are ordered index files under `data/packs/<pack>.json` (added later). Free and paid editions use different pack manifests, not different level formats.
+- Vehicle type definitions live in `data/vehicle_types.json` (art + capacity class: provisional types car, minibus, coaster, long bus and double-decker).
+- Offline placement helper: `tools/layout_generator.gd` procedurally places vehicle footprints at arbitrary integer angles, checks non-overlap/bounds, derives `exitPaths` and filters for the peeling invariant. Generated or manually edited poses still pass the normal validator and solver.
+- Theme resources live under `data/themes/<theme-id>/` and map logical colour IDs to display colours, icon shapes and optional renderer/sprite overrides (post-v1).
 
 ---
 
@@ -29,13 +30,13 @@
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `schemaVersion` | int | yes | Format version; `1` for this draft. |
-| `rulesVersion` | int | yes | Gameplay rules version; `1` for the frozen v1 rules. |
+| `schemaVersion` | int | yes | Format version; `2` for this format. |
+| `rulesVersion` | int | yes | Gameplay rules version; `2` for oriented-garage rules. |
 | `id` | string | yes | Stable lowercase kebab-case level ID. |
-| `title` | string | yes | Internal/debug title for editors, packs and QA. The in-play UI is icon/number-only except Frank's localized quips; the level title is not shown during play. |
+| `title` | string | yes | Internal/debug title for editors, packs and QA. Not shown during play. |
 | `tier` | string | yes | `tutorial`, `easy`, `medium`, `hard` or `expert`. |
 | `colors` | string[] | yes | Logical colour IDs used in this level, in canonical order. |
-| `garage` | object | yes | Garage design grid dimensions: `{"width": int, "height": int}`, both positive. Footprints must lie inside this grid and exit corridors run to its edges. Added in Milestone 1 so out-of-bounds footprints and corridor extents are well-defined. |
+| `garage` | object | yes | Rectangular garage camera-viewport design space: `{"width": int, "height": int}`, both positive. Footprints must lie inside this rectangle; forward corridors sweep to its boundary. |
 | `feed` | object | yes | Queue definitions and feed pattern. |
 | `waitingSlots` | int | yes | `W`, number of waiting slots. |
 | `parkingBays` | int | yes | `P`, number of parking bays. |
@@ -48,7 +49,7 @@
 | Field | Type | Description |
 | --- | --- | --- |
 | `pattern` | int[] | Non-empty cyclic list of **preferred** queue indices (see GAME_RULES §2.1). |
-| `queues` | string[][] | One array per queue; each array lists tourist colour IDs from front/next to back. |
+| `queues` | string[][] | One array per queue; each array lists tourist colour IDs from front/next to back. All queues must be non-empty. |
 
 The feed stream is not stored in the shipped file; it is deterministically derived from `feed` at load time. Each draw uses the next pattern entry; if that preferred queue is empty, queues are scanned in cyclic index order until a non-empty one is found. The merged stream length is the total number of tourists `N`.
 
@@ -56,37 +57,37 @@ The feed stream is not stored in the shipped file; it is deterministically deriv
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `id` | string | Unique vehicle ID, e.g. `v0`. Stable within the level. |
+| `id` | string | Unique non-empty vehicle ID, e.g. `v0`. Stable within the level. |
 | `type` | string | Vehicle type ID from `data/vehicle_types.json` (art + capacity class). |
 | `color` | string | Logical colour ID; must be listed in `colors`. |
 | `capacity` | int | Seats. Must equal the capacity for `type` in the type table. |
-| `exitPaths` | string[][] | One inner array per allowed exit corridor. Each inner array lists every garage vehicle whose footprint intersects that corridor. Empty inner array = initially clear corridor. `exitPaths[k]` corresponds to `exitDirections[k]`. See below. |
-| `layout` | object | Garage placement, dimensions and allowed exit directions for rendering, corridor derivation and the debug overlay. |
+| `pose` | object | Oriented garage footprint: `x`, `y`, `angle`, `length`, `width`. See below. |
+| `exitPaths` | string[] | Flat list of every other garage vehicle whose footprint intersects this vehicle's forward swept corridor. Empty array = initially clear corridor. |
 
-**`exitPaths` semantics**
-
-- A vehicle is **unblocked** if at least one inner array contains no vehicle that is still in the garage.
-- If every allowed corridor has at least one remaining blocker, the vehicle is blocked.
-- A vehicle with one corridor has the classic "must wait for all listed blockers" behaviour; multiple corridors generalise to "any side clear".
-- `exitPaths` and `layout` must agree. The validator recomputes the expected blockers from the layout and rejects mismatches.
-- The order of IDs inside each blocker array is not gameplay-significant: the validator compares blocker sets while rejecting duplicates, self-references and unknown IDs. Tooling writes blockers in level vehicle order.
-- Geometry clarification: `left`/`right` corridors span the vehicle footprint's rows from the footprint edge to the garage grid edge; `up`/`down` corridors span its columns to the garage grid edge. Another footprint blocks the corridor iff it intersects any of those cells. Nearest-blocker feedback uses distance along the corridor; ties break by lowest corridor index (for blocked feedback) and lowest vehicle index (for equal-distance blockers).
-
-`layout` fields:
+**`pose` fields**
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `x`, `y` | int | Top-left position on the garage design grid. |
-| `width`, `height` | int | Footprint on the design grid. |
-| `exitDirections` | string[] | Non-empty subset of `left`, `right`, `up`, `down`. Each direction defines one straight corridor from the footprint to that edge of the garage/playfield. |
+| `x`, `y` | int | Footprint center in garage design coordinates (integers; no grid required). |
+| `angle` | int | Facing angle in degrees, `0..359`. `0` points screen right/east; angles increase clockwise in screen coordinates (`90` = down, `180` = left, `270` = up). The bus moves forward along this angle only. |
+| `length` | int | Positive footprint length along the facing angle. |
+| `width` | int | Positive footprint width perpendicular to the facing angle. |
 
-Authoring may allow all four directions ("any edge is a way out") or restrict a vehicle to one or more directions to create blockage and fit its visual orientation. The example below restricts every car to `up` to create a clean forced chain.
+The footprint is the oriented rectangle centered at `(x, y)`, rotated by `angle`, with half-extents `length/2` along the heading and `width/2` across. It must lie fully inside the `garage` rectangle; footprints of different vehicles must not overlap or touch.
+
+**Forward corridor / `exitPaths` semantics**
+
+- Each vehicle has exactly one forward corridor: the convex swept region of its oriented footprint translated forward along `angle` from distance 0 until it leaves the garage rectangle.
+- Another vehicle blocks the corridor iff its oriented footprint intersects that swept region (closed polygon intersection; boundary contact counts). Arbitrarily many vehicles may block one corridor.
+- Removing a vehicle can only clear corridors, never add blockers. Peeling repeatedly removes unblocked vehicles; every vehicle must be removed (equivalently, each non-empty remaining subset has at least one unblocked vehicle). With one forward corridor per vehicle this is the blocker DAG acyclicity condition.
+- `exitPaths` must equal the set of intersecting blockers computed from the poses. Order inside the array is not gameplay-significant; the validator compares sets while rejecting duplicates, self-references and unknown IDs. Tooling writes blockers in level vehicle order.
+- `length`/`width` are footprint data, not necessarily the same numbers used to draw art; renderers scale the pose into the garage viewport.
 
 ### 3.3 `solver`
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `solvedWithRulesVersion` | int | Rules version used for this proof. Must equal `rulesVersion`. |
+| `solvedWithRulesVersion` | int | Rules version used for this proof. Must equal `rulesVersion` (`2`). |
 | `winnable` | bool | Must be `true` for every shipped level. |
 | `witness` | string[] | Full vehicle dispatch order that wins from the initial state under normal single-dispatch rules. Replayed by the engine in CI. |
 | `solutionCount` | string | Exact count of winning dispatch sequences as a decimal string, or the configured cap value when `solutionCountCapped` is true (default validation/tooling cap: `1000000`). |
@@ -113,22 +114,82 @@ Metrics keys (written by tooling; the validator requires every key below to be p
 
 ### 3.4 `data/vehicle_types.json` (provisional)
 
-Milestone 1 adds the provisional vehicle-type table:
+Milestone 1 added the provisional vehicle-type table:
 
 ```json
 {
   "schemaVersion": 1,
-  "rulesVersion": 1,
+  "types": {
+    "car": { "capacity": 4 },
+    "minibus": { "capacity": 8 },
+    "coaster": { "capacity": 12 },
+    "long_bus": { "capacity": 16 },
+    "double_decker": { "capacity": 24 }
+  }
+}
+```
+
+The validator loads this table and requires each vehicle's `type` to exist and its `capacity` to match. Capacities remain tuning data (frozen in Milestone 3); changing one requires re-validating every affected level and updating its `contentHash`.
+
+### 3.5 `contentHash` canonicalisation
+
+`contentHash` is the SHA-256 hex digest (lowercase) of a canonical JSON string over gameplay-relevant data plus `rulesVersion`:
+
+- `rulesVersion`, `colors` (stored order), `garage.width`, `garage.height`
+- `feed.pattern`, `feed.queues`
+- `waitingSlots`, `parkingBays`
+- `vehicles` in file order, each with `id`, `type`, `color`, `capacity`, `exitPaths`, and `pose` (`x`, `y`, `angle`, `length`, `width`)
+
+`id`, `title`, `tier`, `contentHash` and `solver` are excluded, so a title/ID-only edit leaves the hash unchanged while any gameplay data edit changes it. The implementation is `LevelDef.canonical_gameplay_json()` / `LevelDef.content_hash()`.
+
+---
+
+## 4. Illustrative example
+
+This tiny hand-checked example is the validated Milestone 1 example migrated to schema/rules v2 (`data/levels/proto-example.json`), generated with `tools/update_level_proof.gd` and checked by `tools/validate_levels.gd`.
+
+```json
+{
+  "schemaVersion": 2,
+  "rulesVersion": 2,
   "id": "proto-example",
   "title": "Proto Example",
   "tier": "tutorial",
-  "colors": ["red", "blue", "green"],
-  "garage": { "width": 4, "height": 4 },
+  "colors": [
+    "red",
+    "blue",
+    "green"
+  ],
+  "garage": {
+    "width": 1000,
+    "height": 1000
+  },
   "feed": {
-    "pattern": [0, 1],
+    "pattern": [
+      0,
+      1
+    ],
     "queues": [
-      ["red", "blue", "red", "green", "red", "blue", "red", "green"],
-      ["red", "blue", "red", "green", "red", "blue", "red", "green"]
+      [
+        "red",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "blue",
+        "red",
+        "green"
+      ],
+      [
+        "red",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "blue",
+        "red",
+        "green"
+      ]
     ]
   },
   "waitingSlots": 3,
@@ -139,39 +200,77 @@ Milestone 1 adds the provisional vehicle-type table:
       "type": "car",
       "color": "red",
       "capacity": 4,
-      "exitPaths": [[]],
-      "layout": { "x": 2, "y": 0, "width": 2, "height": 1, "exitDirections": ["up"] }
+      "exitPaths": [],
+      "pose": {
+        "x": 500,
+        "y": 130,
+        "angle": 270,
+        "length": 200,
+        "width": 80
+      }
     },
     {
       "id": "v1",
       "type": "car",
       "color": "blue",
       "capacity": 4,
-      "exitPaths": [["v0"]],
-      "layout": { "x": 2, "y": 1, "width": 2, "height": 1, "exitDirections": ["up"] }
+      "exitPaths": [
+        "v0"
+      ],
+      "pose": {
+        "x": 500,
+        "y": 360,
+        "angle": 270,
+        "length": 200,
+        "width": 80
+      }
     },
     {
       "id": "v2",
       "type": "car",
       "color": "green",
       "capacity": 4,
-      "exitPaths": [["v0", "v1"]],
-      "layout": { "x": 2, "y": 2, "width": 2, "height": 1, "exitDirections": ["up"] }
+      "exitPaths": [
+        "v0",
+        "v1"
+      ],
+      "pose": {
+        "x": 500,
+        "y": 590,
+        "angle": 270,
+        "length": 200,
+        "width": 80
+      }
     },
     {
       "id": "v3",
       "type": "car",
       "color": "red",
       "capacity": 4,
-      "exitPaths": [["v0", "v1", "v2"]],
-      "layout": { "x": 2, "y": 3, "width": 2, "height": 1, "exitDirections": ["up"] }
+      "exitPaths": [
+        "v0",
+        "v1",
+        "v2"
+      ],
+      "pose": {
+        "x": 500,
+        "y": 820,
+        "angle": 270,
+        "length": 200,
+        "width": 80
+      }
     }
   ],
-  "contentHash": "2ba3280a7ef2df42ae83c9fe5d08ca81ac6a75f7fddf7796a683f7abc498994a",
+  "contentHash": "85deae96bceab67cbf194e9f30807274d03ae6b188139875ae3e24a7ec672bc1",
   "solver": {
-    "solvedWithRulesVersion": 1,
+    "solvedWithRulesVersion": 2,
     "winnable": true,
-    "witness": ["v0", "v1", "v2", "v3"],
+    "witness": [
+      "v0",
+      "v1",
+      "v2",
+      "v3"
+    ],
     "solutionCount": "1",
     "solutionCountCapped": false,
     "metrics": {
@@ -191,105 +290,17 @@ Milestone 1 adds the provisional vehicle-type table:
 }
 ```
 
-The validator loads this table and requires each vehicle's `type` to exist and its `capacity` to match. Capacities remain tuning data (frozen in Milestone 3); changing one requires re-validating every affected level and updating its `contentHash`.
-
-### 3.5 `contentHash` canonicalisation
-
-`contentHash` is the SHA-256 hex digest (lowercase) of a canonical JSON string over gameplay-relevant data plus `rulesVersion`:
-
-- `rulesVersion`, `colors` (stored order), `garage.width`, `garage.height`
-- `feed.pattern`, `feed.queues`
-- `waitingSlots`, `parkingBays`
-- `vehicles` in file order, each with `id`, `type`, `color`, `capacity`, `exitPaths`, and `layout` (`x`, `y`, `width`, `height`, `exitDirections`)
-
-`id`, `title`, `tier`, `contentHash` and `solver` are excluded, so a title/ID-only edit leaves the hash unchanged while any gameplay data edit changes it. The implementation is `LevelDef.canonical_gameplay_json()` / `LevelDef.content_hash()`.
-
----
-
-## 4. Illustrative example
-
-> This tiny hand-checked example is the validated Milestone 1 example (`data/levels/proto-example.json`), generated with `tools/update_level_proof.gd` and checked by `tools/validate_levels.gd`.
-
-```json
-{
-  "schemaVersion": 1,
-  "rulesVersion": 1,
-  "id": "proto-example",
-  "title": "Proto Example",
-  "tier": "tutorial",
-  "colors": ["red", "blue", "green"],
-  "feed": {
-    "pattern": [0, 1],
-    "queues": [
-      ["red", "blue", "red", "green", "red", "blue", "red", "green"],
-      ["red", "blue", "red", "green", "red", "blue", "red", "green"]
-    ]
-  },
-  "waitingSlots": 3,
-  "parkingBays": 4,
-  "vehicles": [
-    {
-      "id": "v0",
-      "type": "car",
-      "color": "red",
-      "capacity": 4,
-      "exitPaths": [[]],
-      "layout": { "x": 2, "y": 0, "width": 2, "height": 1, "exitDirections": ["up"] }
-    },
-    {
-      "id": "v1",
-      "type": "car",
-      "color": "blue",
-      "capacity": 4,
-      "exitPaths": [["v0"]],
-      "layout": { "x": 2, "y": 1, "width": 2, "height": 1, "exitDirections": ["up"] }
-    },
-    {
-      "id": "v2",
-      "type": "car",
-      "color": "green",
-      "capacity": 4,
-      "exitPaths": [["v0", "v1"]],
-      "layout": { "x": 2, "y": 2, "width": 2, "height": 1, "exitDirections": ["up"] }
-    },
-    {
-      "id": "v3",
-      "type": "car",
-      "color": "red",
-      "capacity": 4,
-      "exitPaths": [["v0", "v1", "v2"]],
-      "layout": { "x": 2, "y": 3, "width": 2, "height": 1, "exitDirections": ["up"] }
-    }
-  ],
-  "solver": {
-    "solvedWithRulesVersion": 1,
-    "winnable": true,
-    "witness": ["v0", "v1", "v2", "v3"],
-    "solutionCount": "1",
-    "solutionCountCapped": false,
-    "metrics": {
-      "legalFirstMoves": 1,
-      "winningFirstMoves": 1,
-      "losingFirstMoves": 0
-    }
-  }
-}
-```
-
 Feed produced by the example: `red, red, blue, blue, red, red, green, green, red, red, blue, blue, red, red, green, green`.
 
 - Totals: 16 seats, 16 tourists; red 8/8, blue 4/4, green 4/4.
-- Garage: four cars stacked in one vertical lane, allowed to exit only upward. `v0` is nearest the top edge; `v0`'s up-corridor is clear, while `v1`'s corridor is blocked by `v0`, `v2`'s by `v0` and `v1`, and `v3`'s by `v0`, `v1` and `v2`.
-- Only `v0` is initially unblocked; because each vehicle's only corridor contains the vehicle directly above in the lane, the only legal dispatch order is `v0, v1, v2, v3`. Once a car is dispatched, it no longer blocks the garage even though it remains parked.
+- Garage: four cars in a vertical lane at angle `270°` (up), centers `y = 130, 360, 590, 820`, length `200`, width `80`, in a `1000×1000` garage. `v0`'s forward corridor is clear; `v1` is blocked by `v0`, `v2` by `v0` and `v1`, and `v3` by `v0`, `v1` and `v2`. Only `v0` is initially unblocked, so the only legal dispatch order is `v0, v1, v2, v3`. Once dispatched, a car leaves the garage set and no longer blocks remaining garage vehicles even while parked.
 - Initial waiting row: `red, red, blue`.
-- With `P = 4`, parking never fills before vehicles start leaving.
-- The sequence also demonstrates the cascade and priority rules:
+- The sequence demonstrates the cascade and priority rules:
   - During `v2`'s dispatch, `v1` (blue, older) boards a blue tourist produced by a refill, fills and departs before the cascade ends.
   - During `v3`'s dispatch (in a pure single-dispatch replay), `v3` and the already-parked `v2` are both eligible with 2 remaining seats; the tie goes to older `v2`. Once `v2` reaches 1 remaining seat, it has the fewest remaining and boards the next refilled tourist, fills and departs; `v3` then finishes and departs.
-- **Auto-finish in real UI play:** after `v2`'s cascade completes, `v0` and `v1` are gone from the garage, the garage holds only `v3`, `v3` is unblocked, and free parking bays ≥ 1. The state satisfies the auto-finish condition, so the game would stop the timer and send `v3` automatically, then play the final cascade. The shown witness remains the full four-dispatch sequence for solver validation. The player would only tap `v0`, `v1`, `v2`.
+- **Auto-finish in real UI play:** after `v2`'s cascade completes, `v0` and `v1` are gone from the garage and only unblocked `v3` remains with free parking space. The game stops the timer and automatically sends `v3` (overlapped exit animation), then plays the final cascade to a win. The stored witness remains the full four-dispatch sequence for solver validation.
 - The initial state does **not** satisfy auto-finish (three of four vehicles are blocked), so the example is valid.
-
-This example is intentionally trivial and has exactly one solution; real tutorial/early levels need not be this constrained.
+- The M2 prototype `data/levels/prototype-01.json` uses three angled lanes at `225°`, `45°` and `135°` in a `1000×700` garage, with the same 6-vehicle/3-colour gameplay graph as before; it has an early-doom branch `v0 → v3`, 85 reachable states and 30 winning sequences.
 
 ---
 
@@ -298,19 +309,18 @@ This example is intentionally trivial and has exactly one solution; real tutoria
 ### 5.1 Structural and geometry validation (before any solving)
 
 - JSON parses; required fields exist with correct types; no unknown critical fields.
-- `schemaVersion` and `rulesVersion` are supported.
+- `schemaVersion` and `rulesVersion` are supported (`2`).
 - `id` matches filename and ID pattern; `tier` is known.
 - `colors` has no duplicates; every colour used by a tourist or vehicle is listed and used at least once on both sides.
 - `feed.pattern` is non-empty; every index is in range; all queues are non-empty; feed stream length `N >= waitingSlots`.
-- `garage.width`/`garage.height` are positive; all footprints lie inside the garage grid.
-- `waitingSlots >= 1`; `parkingBays >= 1` and within the tier's configured band.
+- `waitingSlots >= 1`; `parkingBays >= 1` and (later) within the tier's configured band.
 - Vehicle IDs are unique; capacities are positive and match the type table.
-- Every vehicle has a non-empty `exitDirections` subset of `left/right/up/down`.
-- Layout footprints lie inside the garage grid and do not overlap.
-- Recomputing each corridor's blockers from layout + exit directions produces exactly `exitPaths`; all referenced IDs exist, exclude self, and each corridor list has no duplicates.
+- Every vehicle has a `pose` with integer `x`, `y`, `angle` in `0..359`, and positive integer `length`/`width`.
+- Each rotated footprint lies inside the garage rectangle; distinct footprints do not overlap or touch (separating-axis test on oriented rectangles).
+- Recomputing each forward swept corridor's blockers from pose geometry produces exactly the flat `exitPaths` set; all referenced IDs exist, exclude self, and each blocker list has no duplicates. Old nested v1 `exitPaths` are rejected.
 - `sum(vehicles[*].capacity) == N`.
 - For every colour: vehicle capacity sum equals tourist count sum.
-- Peeling check: repeatedly remove any vehicle with an empty remaining-blocker corridor; all vehicles must be removed. In particular, at least one vehicle is unblocked initially.
+- Peeling check: repeatedly remove any vehicle whose forward blocker set intersects neither remaining set; all vehicles must be removed. In particular, at least one vehicle is unblocked initially.
 - Initial auto-finish check: the initial state must **not** satisfy `garage non-empty AND all garage vehicles unblocked AND free bays >= garage count`.
 
 ### 5.2 Solver validation
@@ -325,7 +335,7 @@ This example is intentionally trivial and has exactly one solution; real tutoria
 
 For every level in the repository, CI must:
 
-1. Parse and structurally/geometrically validate the file, including corridor derivation and peeling.
+1. Parse and structurally/geometrically validate the file, including pose bounds/overlap, forward-sweep blocker derivation and peeling.
 2. Recompute the content hash and compare it with `contentHash`.
 3. Replay `witness` through the **real runtime engine** with normal dispatch semantics (auto-finish disabled during witness replay) and assert a win with no rejected action.
 4. Re-run the exact solver and compare winnability, solution count and metrics.
@@ -338,9 +348,9 @@ For every level in the repository, CI must:
 | Change | Required action |
 | --- | --- |
 | Typo in `title` only | Update title; proof/hash unaffected. |
-| Any gameplay data change (capacity, queues, exit geometry/exitPaths, bays, waiting slots, colours) | New `contentHash`, re-run solver + witness + CI. If players could have solved the old version, treat as a new level ID or bump pack version so leaderboards stay per-level-version. |
+| Any gameplay data change (capacity, queues, poses/angles/footprints, exitPaths, garage bounds, bays, waiting slots, colours) | New `contentHash`, re-run solver + witness + CI. If players could have solved the old version, treat as a new level ID or bump pack version so leaderboards stay per-level-version. |
 | Vehicle-type capacity change | Re-validate every level using that type; update `contentHash`; bump `rulesVersion` only if the rules engine semantics changed. |
-| Gameplay rule change | Bump `rulesVersion`; re-solve and re-verify every level and solver artefact. |
+| Gameplay rule or format geometry change | Bump `rulesVersion`/`schemaVersion`; re-solve and re-verify every level and solver artefact. |
 | Scoring formula change | Bump `scoreVersion`; keep old leaderboards separate. |
 
 The runtime will reject levels whose `rulesVersion` is not supported or whose `contentHash` does not match the bundled manifest.

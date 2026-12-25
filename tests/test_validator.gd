@@ -23,14 +23,14 @@ static func _proof_free_options() -> Dictionary:
 
 
 static func _single_clear_data() -> Dictionary:
-	return {
-		"schemaVersion": 1,
-		"rulesVersion": 1,
+	var data: Dictionary = {
+		"schemaVersion": 2,
+		"rulesVersion": 2,
 		"id": "single-clear",
 		"title": "Single Clear",
 		"tier": "tutorial",
 		"colors": ["red"],
-		"garage": {"width": 1, "height": 1},
+		"garage": {"width": 600, "height": 600},
 		"feed": {"pattern": [0], "queues": [["red", "red", "red", "red"]]},
 		"waitingSlots": 1,
 		"parkingBays": 1,
@@ -40,22 +40,22 @@ static func _single_clear_data() -> Dictionary:
 				"type": "car",
 				"color": "red",
 				"capacity": 4,
-				"exitPaths": [[]],
-				"layout": {"x": 0, "y": 0, "width": 1, "height": 1, "exitDirections": ["right"]},
+				"exitPaths": [],
+				"pose": {"x": 300, "y": 300, "angle": 270, "length": 100, "width": 50},
 			},
 		],
 	}
-
+	return Helpers.fill_exit_paths(data)
 
 static func _unwinnable_data() -> Dictionary:
 	var data: Dictionary = {
-		"schemaVersion": 1,
-		"rulesVersion": 1,
+		"schemaVersion": 2,
+		"rulesVersion": 2,
 		"id": "unwinnable-test",
 		"title": "Unwinnable Test",
 		"tier": "tutorial",
 		"colors": ["red", "blue"],
-		"garage": {"width": 1, "height": 2},
+		"garage": {"width": 600, "height": 400},
 		"feed": {"pattern": [0], "queues": [["red", "blue", "blue", "red"]]},
 		"waitingSlots": 1,
 		"parkingBays": 1,
@@ -65,20 +65,20 @@ static func _unwinnable_data() -> Dictionary:
 				"type": "t",
 				"color": "red",
 				"capacity": 2,
-				"exitPaths": [[]],
-				"layout": {"x": 0, "y": 0, "width": 1, "height": 1, "exitDirections": ["right"]},
+				"exitPaths": [],
+				"pose": {"x": 150, "y": 100, "angle": 270, "length": 100, "width": 50},
 			},
 			{
 				"id": "b0",
 				"type": "t",
 				"color": "blue",
 				"capacity": 2,
-				"exitPaths": [[]],
-				"layout": {"x": 0, "y": 1, "width": 1, "height": 1, "exitDirections": ["right"]},
+				"exitPaths": [],
+				"pose": {"x": 400, "y": 100, "angle": 270, "length": 100, "width": 50},
 			},
 		],
 		"solver": {
-			"solvedWithRulesVersion": 1,
+			"solvedWithRulesVersion": 2,
 			"winnable": true,
 			"witness": ["r0", "b0"],
 			"solutionCount": "1",
@@ -86,8 +86,7 @@ static func _unwinnable_data() -> Dictionary:
 			"metrics": {},
 		},
 	}
-	return data
-
+	return Helpers.fill_exit_paths(data)
 
 static func run(t) -> void:
 	t.begin("validator")
@@ -172,7 +171,7 @@ static func run(t) -> void:
 	t.check(not bool(Validator.validate_dict(duplicate_vehicle_id, caps, structural_opts)["ok"]), "rejects duplicate vehicle id")
 
 	var unsupported_rules: Dictionary = raw.duplicate(true)
-	unsupported_rules["rulesVersion"] = 2
+	unsupported_rules["rulesVersion"] = 3
 	t.check(not bool(Validator.validate_dict(unsupported_rules, caps, structural_opts)["ok"]), "rejects unsupported rulesVersion")
 
 	# Initial auto-finish rejection on a structurally valid tiny level.
@@ -201,7 +200,7 @@ static func run(t) -> void:
 	t.check("\n".join(ms_val["errors"]).find("missing solver metadata") >= 0, "missing solver error message")
 
 	var wrong_solver_rules: Dictionary = raw.duplicate(true)
-	wrong_solver_rules["solver"]["solvedWithRulesVersion"] = 2
+	wrong_solver_rules["solver"]["solvedWithRulesVersion"] = 3
 	t.check(not bool(Validator.validate_dict(wrong_solver_rules, caps, {})["ok"]), "rejects wrong solvedWithRulesVersion")
 
 	var false_winnable: Dictionary = raw.duplicate(true)

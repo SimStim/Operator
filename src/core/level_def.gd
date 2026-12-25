@@ -1,16 +1,15 @@
 extends RefCounted
-## Immutable parsed level definition plus derived feed stream and corridor masks.
-## See docs/LEVEL_FORMAT.md. Parsing is pure and deterministic; geometry is
-## re-derived independently by Geometry/Validator.
+## Immutable parsed level definition (schemaVersion 2 / rulesVersion 2).
+## Oriented garage poses drive blocking; parsing is pure and deterministic.
+## Geometry is re-derived independently by Geometry/Validator.
 
 const Feed = preload("res://src/core/feed.gd")
 const VehicleDef = preload("res://src/core/vehicle_def.gd")
 
-const SUPPORTED_SCHEMA_VERSION: int = 1
-const SUPPORTED_RULES_VERSION: int = 1
+const SUPPORTED_SCHEMA_VERSION: int = 2
+const SUPPORTED_RULES_VERSION: int = 2
 const MAX_VEHICLES_SUPPORTED: int = 62
 const VALID_TIERS: Array[String] = ["tutorial", "easy", "medium", "hard", "expert"]
-const VALID_DIRECTIONS: Array[String] = ["left", "right", "up", "down"]
 
 var schema_version: int = 0
 var rules_version: int = 0
@@ -103,7 +102,7 @@ static func from_dict(data: Dictionary, vehicle_type_capacities: Dictionary = {}
 		if level.colors.is_empty():
 			errors.append("level.colors must not be empty")
 
-	# garage grid dimensions
+	# garage dimensions (design coordinate rectangle)
 	if not data.has("garage") or typeof(data["garage"]) != TYPE_DICTIONARY:
 		errors.append("level.garage must be an object with width and height")
 	else:
@@ -193,53 +192,34 @@ static func from_dict(data: Dictionary, vehicle_type_capacities: Dictionary = {}
 					if v.capacity != expected_cap:
 						errors.append("%s.capacity %d does not match type '%s' capacity %d" % [ctx, v.capacity, v.type, expected_cap])
 
-			# layout
-			if not vdata.has("layout") or typeof(vdata["layout"]) != TYPE_DICTIONARY:
-				errors.append(ctx + ".layout must be an object")
+			# oriented pose
+			if not vdata.has("pose") or typeof(vdata["pose"]) != TYPE_DICTIONARY:
+				errors.append(ctx + ".pose must be an object with x, y, angle, length, width")
 			else:
-				var layout: Dictionary = vdata["layout"]
-				v.x = _read_int(layout, "x", errors, ctx + ".layout")
-				v.y = _read_int(layout, "y", errors, ctx + ".layout")
-				v.width = _read_int(layout, "width", errors, ctx + ".layout")
-				v.height = _read_int(layout, "height", errors, ctx + ".layout")
-				if v.width <= 0 or v.height <= 0:
-					errors.append(ctx + ".layout width and height must be positive")
-				if not layout.has("exitDirections") or typeof(layout["exitDirections"]) != TYPE_ARRAY:
-					errors.append(ctx + ".layout.exitDirections must be a non-empty array")
-				else:
-					var seen_dirs: Dictionary = {}
-					for raw_dir in layout["exitDirections"]:
-						if typeof(raw_dir) != TYPE_STRING:
-							errors.append(ctx + ".layout.exitDirections must contain only strings")
-							continue
-						var dir: String = str(raw_dir)
-						if not VALID_DIRECTIONS.has(dir):
-							errors.append("%s.layout.exitDirections has invalid direction '%s'" % [ctx, dir])
-							continue
-						if seen_dirs.has(dir):
-							errors.append("%s.layout.exitDirections contains duplicate direction '%s'" % [ctx, dir])
-						seen_dirs[dir] = true
-						v.exit_directions.append(dir)
-					if v.exit_directions.is_empty():
-						errors.append(ctx + ".layout.exitDirections must not be empty")
+				var pose: Dictionary = vdata["pose"]
+				v.pose_x = _read_int(pose, "x", errors, ctx + ".pose")
+				v.pose_y = _read_int(pose, "y", errors, ctx + ".pose")
+				v.pose_angle = _read_int(pose, "angle", errors, ctx + ".pose")
+				v.length = _read_int(pose, "length", errors, ctx + ".pose")
+				v.width = _read_int(pose, "width", errors, ctx + ".pose")
+				if v.pose_angle < 0 or v.pose_angle > 359:
+					errors.append(ctx + ".pose.angle must be an integer in 0..359")
+				if v.length <= 0 or v.width <= 0:
+					errors.append(ctx + ".pose length and width must be positive integers")
 
-			# exitPaths
+			# flat forward blocker list
 			if not vdata.has("exitPaths") or typeof(vdata["exitPaths"]) != TYPE_ARRAY:
-				errors.append(ctx + ".exitPaths must be an array of blocker-ID arrays")
+				errors.append(ctx + ".exitPaths must be an array of blocker vehicle IDs")
 			else:
-				for raw_corridor in vdata["exitPaths"]:
-					if typeof(raw_corridor) != TYPE_ARRAY:
-						errors.append(ctx + ".exitPaths entries must be arrays of vehicle IDs")
-						continue
-					var corridor: Array[String] = []
-					for raw_blocker in raw_corridor:
-						if typeof(raw_blocker) != TYPE_STRING:
-							errors.append(ctx + ".exitPaths must contain only vehicle ID strings")
-							continue
-						corridor.append(str(raw_blocker))
-					v.exit_paths.append(corridor)
-				if v.exit_paths.size() != v.exit_directions.size():
-					errors.append("%s.exitPaths has %d corridors but exitDirections has %d" % [ctx, v.exit_paths.size(), v.exit_directions.size()])
+				var valid_flat: bool = true
+				for raw_blocker in vdata["exitPaths"]:
+					if typeof(raw_blocker) != TYPE_STRING:
+						errors.append(ctx + ".exitPaths must be a flat array of vehicle ID strings (schemaVersion 2)")
+						valid_flat = false
+						break
+				if valid_flat:
+					for raw_blocker2 in vdata["exitPaths"]:
+						v.exit_paths.append(str(raw_blocker2))
 
 			level.vehicles.append(v)
 		if level.vehicles.size() > MAX_VEHICLES_SUPPORTED:
@@ -249,39 +229,27 @@ static func from_dict(data: Dictionary, vehicle_type_capacities: Dictionary = {}
 			level.vehicle_index_by_id[level.vehicles[i].id] = i
 			level.all_vehicles_mask |= 1 << i
 
-		# Validate exitPaths references and derive corridor blocker masks.
+		# Validate exitPaths references and derive single blocker mask.
 		for i in range(level.vehicles.size()):
-			var v = level.vehicles[i]
-			for c in range(v.exit_paths.size()):
-				var blocker_ids: Array = v.exit_paths[c]
-				var seen_blockers: Dictionary = {}
-				var indices: Array[int] = []
-				var mask: int = 0
-				var refs_ok: bool = true
-				for raw_bid in blocker_ids:
-					var bid: String = str(raw_bid)
-					if bid == v.id:
-						errors.append("%s.exitPaths[%d] must not reference itself" % [v.id, c])
-						refs_ok = false
-						continue
-					if seen_blockers.has(bid):
-						errors.append("%s.exitPaths[%d] contains duplicate blocker '%s'" % [v.id, c, bid])
-						refs_ok = false
-						continue
-					seen_blockers[bid] = true
-					if not level.vehicle_index_by_id.has(bid):
-						errors.append("%s.exitPaths[%d] references unknown vehicle '%s'" % [v.id, c, bid])
-						refs_ok = false
-						continue
-					var bidx: int = int(level.vehicle_index_by_id[bid])
-					indices.append(bidx)
-					mask |= 1 << bidx
-				if refs_ok:
-					v.corridor_blocker_indices.append(indices)
-					v.corridor_blocker_masks.append(mask)
-				else:
-					v.corridor_blocker_indices.append([])
-					v.corridor_blocker_masks.append(0)
+			var v2 = level.vehicles[i]
+			var seen_blockers: Dictionary = {}
+			var mask: int = 0
+			for raw_bid in v2.exit_paths:
+				var bid: String = str(raw_bid)
+				if bid == v2.id:
+					errors.append("%s.exitPaths must not reference itself" % v2.id)
+					continue
+				if seen_blockers.has(bid):
+					errors.append("%s.exitPaths contains duplicate blocker '%s'" % [v2.id, bid])
+					continue
+				seen_blockers[bid] = true
+				if not level.vehicle_index_by_id.has(bid):
+					errors.append("%s.exitPaths references unknown vehicle '%s'" % [v2.id, bid])
+					continue
+				var bidx: int = int(level.vehicle_index_by_id[bid])
+				v2.blocker_indices.append(bidx)
+				mask |= 1 << bidx
+			v2.blocker_mask = mask
 
 	# derived feed stream
 	var feed_result: Dictionary = Feed.build_feed(level.queues, level.pattern)
@@ -333,28 +301,22 @@ func canonical_gameplay_json() -> String:
 		queues_json.append("[" + ",".join(q_items) + "]")
 	var vehicles_json: Array[String] = []
 	for v in vehicles:
-		var corridors_json: Array[String] = []
-		for c in range(v.exit_paths.size()):
-			var blockers: Array[String] = []
-			for bid in v.exit_paths[c]:
-				blockers.append(_json_string(str(bid)))
-			corridors_json.append("[" + ",".join(blockers) + "]")
-		var dirs_json: Array[String] = []
-		for d in v.exit_directions:
-			dirs_json.append(_json_string(d))
+		var blockers_json: Array[String] = []
+		for bid in v.exit_paths:
+			blockers_json.append(_json_string(str(bid)))
 		var one_vehicle: String = (
 			"{" +
 			"\"id\":" + _json_string(v.id) + "," +
 			"\"type\":" + _json_string(v.type) + "," +
 			"\"color\":" + _json_string(v.color) + "," +
 			"\"capacity\":" + str(v.capacity) + "," +
-			"\"exitPaths\":[" + ",".join(corridors_json) + "]," +
-			"\"layout\":{" +
-			"\"x\":" + str(v.x) + "," +
-			"\"y\":" + str(v.y) + "," +
-			"\"width\":" + str(v.width) + "," +
-			"\"height\":" + str(v.height) + "," +
-			"\"exitDirections\":[" + ",".join(dirs_json) + "]" +
+			"\"exitPaths\":[" + ",".join(blockers_json) + "]," +
+			"\"pose\":{" +
+			"\"x\":" + str(v.pose_x) + "," +
+			"\"y\":" + str(v.pose_y) + "," +
+			"\"angle\":" + str(v.pose_angle) + "," +
+			"\"length\":" + str(v.length) + "," +
+			"\"width\":" + str(v.width) +
 			"}" +
 			"}"
 		)

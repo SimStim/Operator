@@ -1,6 +1,6 @@
-# Operator — Game Rules v1
+# Operator — Game Rules v2
 
-**Status:** frozen for the first prototype (`rulesVersion = 1`). Pre-implementation revision 2026-12-24 adds exit-corridor clarification, auto-finish, loss-board preservation and the icon-driven UX goal. A later 2026-12-24 revision records the Vault and Frank hint meta features and defers the clearing courier; core gameplay rules are unchanged. No implementation or levels existed before these revisions.
+**Status:** frozen for the current prototype (`rulesVersion = 2`). Revision 2026-12-25 changes the garage geometry from cardinal grid corridors to oriented footprints at arbitrary angles 0–359° with a single forward exit corridor per bus; the garage is a separate camera-viewport location from the tourist waiting/parking area. Boarding priority, feed, outcomes, auto-finish, loss handling, Vault/Frank meta features and scoring contract are unchanged from rules v1. Both existing prototype levels were re-solved and re-verified for v2; schemaVersion is 2.
 
 These rules are the single source of truth for the game, the solver, the level validator and the level generator. Any change to a rule after implementation starts requires a new `rulesVersion` and a full re-solve and re-verification of every level. The implementation must not contain a second, informal copy of these rules.
 
@@ -18,10 +18,12 @@ These rules are the single source of truth for the game, the solver, the level v
 | **Waiting row** | All waiting slots of the level, in visual left-to-right order. Position has no gameplay effect. |
 | **Vehicle (bus)** | A car, minibus, coaster, long bus, double-decker, etc. with one colour and a seat capacity. |
 | **Garage** | The Rush Hour-style area at the bottom holding all not-yet-dispatched vehicles. |
-| **Exit corridor** | A straight-line path from a vehicle's garage footprint to one edge of the playfield (`left`, `right`, `up` or `down`) that the level allows that vehicle to use. |
-| **Exit-only** | Garage vehicles can only leave to parking; they cannot be moved inside the garage or returned to it. |
-| **Blocker** | A remaining garage vehicle whose footprint intersects an exit corridor, making that corridor impassable. |
-| **Unblocked** | A garage vehicle with at least one clear (unobstructed) exit corridor. |
+| **Facing angle** | A vehicle's orientation in the garage, an integer 0–359° (level format defines 0° = screen right/east and clockwise positive). |
+| **Footprint** | The vehicle's oriented rectangle (length along facing, width across), positioned at its garage pose. Buses can only move forward along their facing angle (and back after a bump). |
+| **Exit corridor** | The straight swept path of a vehicle's oriented footprint from its garage pose forward along its facing angle to the boundary of the garage viewport. Each vehicle has exactly one forward corridor. |
+| **Exit-only** | Garage vehicles can only leave forward to parking; they cannot be steered, moved sideways inside the garage or returned to it. |
+| **Blocker** | A remaining garage vehicle whose oriented footprint intersects another vehicle's forward swept corridor, making that corridor impassable. Arbitrarily many blockers may lie in one corridor. |
+| **Unblocked** | A garage vehicle whose forward corridor contains no remaining blocker. |
 | **Parking bay** | One space in the parking area. It can hold one parked vehicle of any size. |
 | **Parked vehicle** | A dispatched vehicle that has not yet filled. |
 | **Departed vehicle** | A full vehicle that has permanently left the game. |
@@ -39,7 +41,7 @@ A level defines:
 - `W` waiting slots (`W >= 1`).
 - `P` parking bays. Content targets the band 4–7; the exact value is level data.
 - One or more queues and a cyclic `feedPattern` of queue indices.
-- One or more vehicle definitions, each with a colour, capacity, garage footprint and allowed exit corridors.
+- One or more vehicle definitions, each with a colour, capacity, oriented garage footprint/pose and facing angle (which determines its forward exit corridor).
 - A theme/palette mapping logical colour IDs to display colours and symbols. Themes do not affect rules.
 
 Before the first move, the game builds the feed stream and fills the board:
@@ -73,9 +75,9 @@ Every valid level must satisfy all of the following:
 - For every colour `c`: `sum(capacity of vehicles of colour c) == count(tourists of colour c in the feed)`.
 - Every tourist colour has at least one vehicle of that colour, and every vehicle colour has at least one tourist.
 - `W <= N`; every vehicle capacity is a positive integer.
-- Every vehicle has at least one allowed exit corridor. For each corridor, `exitPaths` lists every other vehicle whose footprint intersects it. Referenced IDs exist and contain no duplicates or self-references.
-- **Peeling invariant:** repeatedly removing unblocked vehicles (those with at least one clear exit corridor) must eventually remove every vehicle. Equivalently, every non-empty subset of garage vehicles contains at least one unblocked vehicle (see section 7).
-- `exitPaths` and the garage layout agree: footprints do not overlap, lie inside the garage, and every allowed corridor produces exactly its listed blockers.
+- Every vehicle has an oriented footprint and facing angle; its single forward exit corridor is the sweep of that footprint along its facing angle to the garage boundary. `exitPaths` lists every other vehicle whose footprint intersects that corridor. Referenced IDs exist and contain no duplicates or self-references.
+- **Peeling invariant:** repeatedly removing unblocked vehicles (those with a clear forward corridor) must eventually remove every vehicle. Equivalently, every non-empty subset of garage vehicles contains at least one unblocked vehicle (see section 7).
+- `exitPaths` and the oriented garage geometry agree: footprints lie inside the garage rectangle and do not overlap or touch, and every forward corridor produces exactly its listed blockers.
 - There is at least one winning dispatch sequence. This is proven offline and checked by the validator.
 - The **initial state does not already satisfy the auto-finish condition** (section 6.2). Levels must require at least one real player decision.
 
@@ -85,12 +87,12 @@ Every valid level must satisfy all of the following:
 
 The player may dispatch a garage vehicle if and only if:
 
-1. The vehicle is **unblocked** (at least one allowed exit corridor has no remaining blockers), and
+1. The vehicle is **unblocked** (its forward exit corridor has no remaining blockers), and
 2. At least one parking bay is free.
 
 A legal dispatch does the following:
 
-1. The vehicle leaves the garage along a clear exit corridor, driving straight off the screen edge. There is no fixed exit gate or target spot in the garage. The route after leaving the screen is not shown; the vehicle reappears in orderly fashion in the parking area.
+1. The vehicle leaves the garage along its clear forward corridor, driving straight ahead at its facing angle out of the garage camera viewport. The garage is a separate location/viewport from the tourist waiting and parking area; there is no fixed exit gate or target spot in the garage. The route after leaving the camera view is not shown; the vehicle reappears in orderly fashion in the parking area (presentation uses a fixed side, e.g. entering from the right, then parking neatly).
 2. It occupies any free bay; bays are interchangeable. Visually a free bay is selected deterministically (for example, leftmost free bay).
 3. It becomes the newest parked vehicle and starts with zero tourists onboard.
 4. The boarding cascade (section 4) runs to completion.
@@ -153,7 +155,7 @@ The rules engine resolves the entire dispatch in one deterministic step and prod
 
 When the player taps a vehicle that cannot be dispatched, the presentation layer gives immediate visual feedback without changing the board or starting the timer:
 
-- **Blocked vehicle:** the tapped vehicle pulls briefly along one of its blocked exit corridors, bumps into the nearest blocking vehicle on that corridor and returns to its parking spot. The bumped vehicle shakes/vibrates briefly. If several exit corridors are blocked, presentation picks one deterministically (for example the first blocked corridor in layout order, or the one with the nearest blocker); the exact choice is cosmetic and must not leak into the core.
+- **Blocked vehicle:** the tapped vehicle moves forward along its facing angle until it reaches contact with the nearest blocking vehicle in its forward corridor, bumps into it and returns to its garage spot. The bumped vehicle shakes/vibrates briefly. The contact/nearest blocker is read from the core; the bump animation is presentation-only. Every vehicle always displays a forward direction marker (arrow/chevron along its facing angle); unblocked vehicles additionally use a white outline and brighter marker, never hue alone.
 - **Parking full:** a different short cue shows that parking is the problem (for example the vehicle nudges toward the full parking area while the bays/parking indicator shakes). It must be distinguishable from the blocked-vehicle bump.
 - Input is ignored for the short duration of the feedback animation; the feedback never triggers a cascade, changes state, or affects the timer.
 
@@ -254,14 +256,13 @@ At the end of a cascade, no parked vehicle is eligible to board. If parking is f
 ## 7. Garage, exit corridors and invariants
 
 - The garage is **exit-only**. A vehicle can only be dispatched to a free parking bay. It cannot move within the garage, move back to the garage, or be removed other than by dispatching it.
-- A vehicle leaves along an allowed **exit corridor**: a straight-line path from its footprint in the direction of one playfield edge (`left`, `right`, `up` or `down`). Levels may allow every edge (the default "any side" chaos) or restrict a vehicle's allowed exit directions to fit its visual orientation; the allowed set is level/layout data.
-- Any other remaining garage vehicle whose footprint intersects a corridor blocks that corridor. Parked and departed vehicles never block garage vehicles.
-- A vehicle is **unblocked** if and only if at least one of its allowed exit corridors has no remaining blockers. Removing vehicles can only clear corridors, never create new blockers; blocking is static and monotonic.
-- There is no fixed exit gate, no parking-lot target spot and no requirement to show the route from the garage edge to the parking area. A dispatched vehicle drives straight off-screen along a clear corridor and reappears in orderly fashion in the parking area.
-- **Unblocked invariant:** in every reachable state with a non-empty garage, at least one garage vehicle is unblocked. Equivalently, every non-empty subset of the initial garage vehicles contains at least one unblocked vehicle. Level validation computes this by **peeling**: repeatedly remove unblocked vehicles; if any vehicle remains, the level is invalid.
-- A single corridor per vehicle reduces to the classic static blocker DAG (acyclic prerequisite graph). Multiple allowed corridors ("any side clear") are the general case and use the same peeling check.
-- Level validation must verify that corridors, footprints and `exitPaths` agree and are visually consistent. A debug overlay displays every vehicle's exit corridors, clear/blocked state and nearest blocker.
-- The invariant applies at every point in play, including after earlier vehicles have departed. A configuration where the last two vehicles mutually block each other on every allowed corridor is invalid and must never ship.
+- The garage is a separate location from the waiting/parking area, viewed like a camera feed. Vehicles are parked chaotically at arbitrary integer angles 0–359° with oriented rectangular footprints. They can only move forward along their facing angle (or return to their spot after a visual bump); there is no grid, steering, sideways movement or recall.
+- A vehicle's **exit corridor** is the straight swept path of its oriented footprint from its pose forward along its facing angle to the boundary of the garage viewport. Moving buses are blocked by other garage vehicles: any other remaining garage vehicle whose footprint intersects that swept corridor blocks it. Parked and departed vehicles never block garage vehicles.
+- A vehicle is **unblocked** if and only if its forward corridor has no remaining blockers. Removing vehicles can only clear corridors, never create new blockers; blocking is static and monotonic. A corridor may contain any number of blockers; the nearest blocker drives the visual bump animation.
+- There is no fixed exit gate, no parking-lot target spot and no requirement to show the route between the garage camera viewport and the parking area. A dispatched vehicle drives straight forward at its angle out of the garage viewport and reappears in orderly fashion in the parking area from a fixed side.
+- **Unblocked invariant:** in every reachable state with a non-empty garage, at least one garage vehicle is unblocked. Equivalently, every non-empty subset of the initial garage vehicles contains at least one unblocked vehicle. Level validation computes this by **peeling**: repeatedly remove unblocked vehicles; if any vehicle remains, the level is invalid. With one forward corridor per vehicle this is the directed blocker graph acyclicity check; each vehicle may still have arbitrarily many blockers.
+- Level validation must verify that oriented footprints, forward sweeps and flat `exitPaths` agree exactly. Footprints must lie inside the garage rectangle and must not overlap or touch. A debug overlay/debug tools may display poses, forward corridors, clear/blocked state and nearest blockers.
+- The invariant applies at every point in play, including after earlier vehicles have departed. A configuration where two vehicles mutually block each other (or any blocker cycle remains) is invalid and must never ship.
 
 ---
 
@@ -321,7 +322,7 @@ The following are intentionally not part of gameplay rules version 1:
 - Mid-level save/resume.
 - Online leaderboards, accounts, cloud sync or any network requirement (later; leaderboards are planned as a paid-edition feature).
 - Ads, consumable purchases, subscriptions or pay-to-win mechanics. The planned free/paid **editions** share these rules; paid edition content and leaderboard gating are app/build-layer concerns covered in the implementation plan, not core gameplay rules.
-- The deferred clearing-courier idea (rule-changing; not in rules v1). If ever adopted, it requires changing the win condition to "all tourists are in buses" (a new `rulesVersion`) and updating solver, witness and auto-finish semantics; see section 12.3.
+- The deferred clearing-courier idea (rule-changing; not in current rules v1/v2). If ever adopted, it requires changing the win condition to "all tourists are in buses" (a new `rulesVersion`) and updating solver, witness and auto-finish semantics; see section 12.3.
 - Full themes and alternate renderers: colour-blind/symbol-only accessibility themes, Commodore 64-style 16-colour pixel theme, ZX Spectrum-style 8-colour + bright theme, ASCII/Hack-style icon theme, and other palettes. Logical colour IDs and theme mapping are kept separate from day one so these can be added later.
 - Cosmetic tourist facial expressions and annoyance animations.
 - Landscape orientation, tablet-specific layouts, and PC/Steam/other platform builds in v1. Desktop/Steam is a later target using the same rules core.
@@ -337,8 +338,8 @@ A level is accepted into the game only if all checks pass under `rulesVersion`:
 - [ ] Per-colour vehicle capacity equals per-colour tourist count.
 - [ ] Every colour used by tourists and vehicles is in the theme mapping and is used on both sides.
 - [ ] All capacities are positive integers.
-- [ ] Every vehicle has at least one allowed exit corridor; footprints lie inside the garage and do not overlap.
-- [ ] `exitPaths` lists the exact intersecting garage vehicles for every corridor; all references are valid, with no duplicates or self-references.
+- [ ] Every vehicle has a valid facing angle (0–359°), positive length/width, and an oriented footprint lying inside the garage rectangle; footprints do not overlap or touch.
+- [ ] `exitPaths` is the flat list of the exact garage vehicles whose footprints intersect the forward swept corridor; all references are valid, with no duplicates or self-references.
 - [ ] Peeling removes every vehicle; at least one vehicle is unblocked in the initial state.
 - [ ] The initial state does **not** satisfy the auto-finish condition.
 - [ ] `W >= 1`, `P >= 1`, and the configured parameter bounds for the level's tier are respected.
@@ -351,7 +352,7 @@ A level is accepted into the game only if all checks pass under `rulesVersion`:
 
 ## 12. Meta features (outside core rules)
 
-These are planned app-layer features. They do not change `rulesVersion = 1`; they alter progression, hints and scoring only.
+These are planned app-layer features. They do not change the core gameplay `rulesVersion` (currently `2`); they alter progression, hints and scoring only.
 
 ### 12.1 Vault (skip/archive) — definitely included
 

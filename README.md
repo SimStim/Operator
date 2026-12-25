@@ -17,12 +17,12 @@ The game is:
 
 ## Status
 
-**Milestone 1 complete.** The pure deterministic core rules, corridor/peeling validator, exact solver (including `next_winning_action` for Call Frank), headless tests and one validated example level are implemented in Godot 4.8 / GDScript. Rules remain `rulesVersion = 1`; no rules changed. Presentation/UI is next (Milestone 2).
+**Milestone 2 implemented (rulesVersion 2).** The pure deterministic core rules, oriented arbitrary-angle garage geometry/validator, exact solver (including `next_winning_action` for Call Frank) and procedural layout generator are joined by validated levels (`proto-example.json`, `prototype-01.json` with buses at 225°/45°/135°), a grey-box single-level screen with queues/waiting/parking and a separate clipped garage camera viewport, event-driven animations, exact-contact blocked bump + parking-full feedback, auto-finish, icon/number-only win/fail/confirm UI, hidden run timer and Back/forfeit flow. Core and UI flow tests pass; the Android debug APK was built and verified on the shared `medium_phone_36` emulator. No physical phone was attached, so the physical-phone pass is outstanding. **Rules version 2** replaces v1 cardinal grid corridors with oriented footprints at integer angles 0–359° and forward-only swept corridors; boarding, feed, outcomes, auto-finish and scoring contract are unchanged. Next: Milestone 3.
 
 | Document | Purpose |
 | --- | --- |
-| [docs/GAME_RULES.md](docs/GAME_RULES.md) | Frozen v1 gameplay rules, exit corridors, auto-finish, outcome handling and invariants |
-| [docs/LEVEL_FORMAT.md](docs/LEVEL_FORMAT.md) | v1 level data format, corridor geometry, validation rules and solver output |
+| [docs/GAME_RULES.md](docs/GAME_RULES.md) | Frozen v2 gameplay rules, oriented exit corridors, auto-finish, outcome handling and invariants |
+| [docs/LEVEL_FORMAT.md](docs/LEVEL_FORMAT.md) | v2 level data format, oriented pose geometry, validation rules and solver output |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Architecture, solver, UX, Vault/Frank, editions, themes, Steam path, milestones, testing and risks |
 | [AGENT.md](AGENT.md) | Quick orientation for future implementation sessions, including Android emulator instructions |
 
@@ -31,7 +31,7 @@ The game is:
 - **Engine:** Godot 4.x with GDScript, 2D, Compatibility renderer. Android phones in portrait first; PC/Steam later via desktop exports and Steamworks (GodotSteam).
 - **Core design:** one pure deterministic rules module used by the game, headless solver, validator and tests.
 - **Boarding priority:** among parked vehicles that can board, the one with the fewest remaining seats boards first; ties go to the oldest parked vehicle.
-- **Garage:** exit-only, no fixed exit gate. A vehicle is unblocked if any allowed straight-line exit corridor to a screen edge is clear; it drives off-screen and reappears in parking. A blocked tap bumps the nearest blocker and makes it shake. Always at least one garage vehicle is unblocked.
+- **Garage:** a separate exit-only camera viewport with no grid; buses are parked chaotically at arbitrary integer angles 0–359° and can only move forward along their facing angle. Each bus has a rotated rectangular footprint; its forward corridor is the swept footprint to the garage boundary, blocked by any other garage vehicle footprint intersecting it (arbitrarily many blockers). Unblocked buses drive out of the camera viewport and reappear from the right into parking; blocked taps move to exact contact with the nearest blocker and return while it shakes. Always at least one garage vehicle is unblocked (peeling/acyclic blocker graph).
 - **No undo, recall, cheats or auto-play hints.** Unlimited restarts. A run is lost on deadlock or when the exact solver proves no winning continuation remains.
 - **Vault (skip):** bank-vault-door icon; tapping comically sucks the tourists into the vault, marks the level vaulted (not solved), skips it in normal progression and keeps it playable in the Vault screen. No score/leaderboard effect; zero text.
 - **Call Frank (hint):** angry Frank quips (short localized text) + solver highlights the garage bus for the next winning move; the player taps it. Each successful call costs score, marks the run hint-assisted, never drops below zero; clean scores rank above hinted ones. No winning move = no charge.
@@ -54,24 +54,24 @@ The game is:
 │   ├── GAME_RULES.md
 │   ├── LEVEL_FORMAT.md
 │   └── IMPLEMENTATION_PLAN.md
-├── project.godot          # Godot 4.8 project skeleton
+├── project.godot          # Godot 4.8 project skeleton / portrait main scene
 ├── src/
-│   ├── core/              # pure rules, solver, validator, geometry (implemented; no nodes/time/floats/RNG)
-│   ├── presentation/      # planned: scenes, animation, input locking
-│   ├── themes/            # planned: palette/ink/renderer theme resources
-│   ├── paid/              # planned: paid-edition-only modules; excluded from free exports
-│   └── app/               # planned: save data, lifecycle, audio, navigation
+│   ├── core/              # pure rules, solver, validator, geometry (no nodes/time/floats/RNG)
+│   ├── presentation/      # level screen, board/vehicle/overlay views, tokens, event animation
+│   ├── themes/            # default grey-box palette/ink colour+shape tokens
+│   ├── app/               # run timer, placeholder score (save/progression planned M3)
+│   └── paid/              # planned: paid-edition-only modules; excluded from free exports
 ├── data/
 │   ├── vehicle_types.json # provisional vehicle type capacity table
-│   ├── levels/            # verified level JSON files (proto-example.json)
+│   ├── levels/            # verified level JSON files (proto-example.json, prototype-01.json)
 │   ├── packs/             # planned: free/paid pack manifests
 │   └── themes/            # planned: theme definitions (post-v1)
-├── tests/                 # headless core tests + custom runner
-├── tools/                 # headless validator, solver/example runner, witness replay, proof updater
-└── build/                 # local exports, ignored
+├── tests/                 # headless core + UI flow tests/custom runners
+├── tools/                 # headless validator, solver/example runner, witness replay, proof updater, layout generator
+└── build/                 # local exports, ignored (operator-debug.apk)
 ```
 
-Headless core tests: `godot --headless --path . --script res://tests/run_tests.gd` (Godot 4.8; see `AGENT.md` for validator/solver/replay commands).
+Headless tests: `godot --headless --path . --script res://tests/run_tests.gd` and `godot --headless --path . --script res://tests/run_ui_tests.gd` (Godot 4.8; see `AGENT.md` for desktop/validator/solver/Android commands).
 
 ## Remote
 

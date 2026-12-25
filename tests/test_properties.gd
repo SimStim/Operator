@@ -8,6 +8,7 @@ const Rules = preload("res://src/core/rules.gd")
 const Core = preload("res://src/core/core.gd")
 const Solver = preload("res://src/core/solver.gd")
 const Validator = preload("res://src/core/validator.gd")
+const LayoutGenerator = preload("res://tools/layout_generator.gd")
 const Helpers = preload("res://tests/helpers.gd")
 
 const STRUCTURAL_ONLY: Dictionary = {
@@ -40,37 +41,11 @@ static func _directions_subset(rng: Array) -> Array:
 
 static func _generate_fixture(seed: int) -> Dictionary:
 	## Deterministically generates a tiny structurally valid, non-auto-finish
-	## level with footprints, feed and multi/single exit corridors.
+	## oriented-garage level with arbitrary angles via the layout generator.
 	var rng: Array = [(seed * 7919 + 17) % 2147483647]
-	for attempt in range(120):
+	for attempt in range(80):
 		var n: int = 3 + (_next(rng) % 2)  # 3..4 vehicles
-		var gw: int = 4
-		var gh: int = 4
-		var layouts: Array = []
 		var specs: Array = []
-		var placement_failed: bool = false
-		for i in range(n):
-			var placed: bool = false
-			for place_try in range(12):
-				var w: int = 1 + (_next(rng) % 2)
-				var h: int = 1 + (_next(rng) % 2)
-				var x: int = _next(rng) % (gw - w + 1)
-				var y: int = _next(rng) % (gh - h + 1)
-				var overlaps: bool = false
-				for prev in layouts:
-					if Geometry.rects_overlap(x, y, w, h, int(prev["x"]), int(prev["y"]), int(prev["width"]), int(prev["height"])):
-						overlaps = true
-						break
-				if overlaps:
-					continue
-				layouts.append({"x": x, "y": y, "width": w, "height": h})
-				placed = true
-				break
-			if not placed:
-				placement_failed = true
-				break
-		if placement_failed:
-			continue
 		for i in range(n):
 			var color: String = "red" if (i % 2 == 0) else "blue"
 			var cap: int = 1 + (_next(rng) % 2)
@@ -79,39 +54,33 @@ static func _generate_fixture(seed: int) -> Dictionary:
 				"type": "test",
 				"color": color,
 				"capacity": cap,
-				"exitPaths": [],
-				"layout": {
-					"x": int(layouts[i]["x"]),
-					"y": int(layouts[i]["y"]),
-					"width": int(layouts[i]["width"]),
-					"height": int(layouts[i]["height"]),
-					"exitDirections": _directions_subset(rng),
-				},
+				"length": 60 + 20 * (_next(rng) % 2),
+				"width": 30 + 10 * (_next(rng) % 2),
 			})
-		var data: Dictionary = {
-			"schemaVersion": 1,
-			"rulesVersion": 1,
-			"id": "fuzz-%d" % seed,
-			"title": "Fuzz %d" % seed,
-			"tier": "tutorial",
-			"colors": ["red", "blue"],
-			"garage": {"width": gw, "height": gh},
-			"feed": {"pattern": [0], "queues": [[]]},
-			"waitingSlots": 1,
-			"parkingBays": 1,
-			"vehicles": specs,
-		}
-		var derived: Array = Helpers.derive_exit_paths_raw(data)
-		for i in range(n):
-			specs[i]["exitPaths"] = derived[i]
-
+		var layout: Dictionary = LayoutGenerator.generate_poses(specs, 800, 500, seed * 100 + attempt, {
+			"max_attempts": 80,
+			"placement_attempts": 50,
+			"require_some_blocked": true,
+		})
+		if not bool(layout.get("ok", false)):
+			continue
 		var red_count: int = 0
 		var blue_count: int = 0
-		for spec in specs:
-			if str(spec["color"]) == "red":
-				red_count += int(spec["capacity"])
+		var vehicles_json: Array = []
+		for i2 in range(n):
+			var spec2: Dictionary = specs[i2]
+			if str(spec2["color"]) == "red":
+				red_count += int(spec2["capacity"])
 			else:
-				blue_count += int(spec["capacity"])
+				blue_count += int(spec2["capacity"])
+			vehicles_json.append({
+				"id": str(spec2["id"]),
+				"type": "test",
+				"color": str(spec2["color"]),
+				"capacity": int(spec2["capacity"]),
+				"exitPaths": layout["exitPaths"][i2],
+				"pose": layout["poses"][i2],
+			})
 		var tourist_colors: Array = []
 		while red_count > 0 or blue_count > 0:
 			if red_count > 0:
@@ -121,11 +90,10 @@ static func _generate_fixture(seed: int) -> Dictionary:
 				tourist_colors.append("blue")
 				blue_count -= 1
 		var total_tourists: int = tourist_colors.size()
-		# Deterministic shuffle.
-		for i in range(total_tourists - 1, 0, -1):
-			var j: int = _next(rng) % (i + 1)
-			var tmp = tourist_colors[i]
-			tourist_colors[i] = tourist_colors[j]
+		for i3 in range(total_tourists - 1, 0, -1):
+			var j: int = _next(rng) % (i3 + 1)
+			var tmp = tourist_colors[i3]
+			tourist_colors[i3] = tourist_colors[j]
 			tourist_colors[j] = tmp
 		var queue_count: int = 1 + (_next(rng) % 2)
 		var queues: Array = []
@@ -137,12 +105,21 @@ static func _generate_fixture(seed: int) -> Dictionary:
 			queues.append(tourist_colors.slice(split, total_tourists))
 		var pattern: Array = []
 		var pattern_len: int = 1 + (_next(rng) % 3)
-		for i in range(pattern_len):
+		for i4 in range(pattern_len):
 			pattern.append(_next(rng) % queue_count)
-		data["feed"] = {"pattern": pattern, "queues": queues}
-		data["waitingSlots"] = 1 + (_next(rng) % min(3, total_tourists))
-		data["parkingBays"] = 1 + (_next(rng) % 4)
-
+		var data: Dictionary = {
+			"schemaVersion": 2,
+			"rulesVersion": 2,
+			"id": "fuzz-%d" % seed,
+			"title": "Fuzz %d" % seed,
+			"tier": "tutorial",
+			"colors": ["red", "blue"],
+			"garage": {"width": 800, "height": 500},
+			"feed": {"pattern": pattern, "queues": queues},
+			"waitingSlots": 1 + (_next(rng) % min(3, total_tourists)),
+			"parkingBays": 1 + (_next(rng) % 4),
+			"vehicles": vehicles_json,
+		}
 		var parsed: Dictionary = LevelDef.from_dict(data)
 		if not bool(parsed["ok"]):
 			continue
@@ -154,7 +131,6 @@ static func _generate_fixture(seed: int) -> Dictionary:
 			continue
 		return {"level": level, "seed": seed, "attempt": attempt, "data": data}
 	return {}
-
 
 static func _reachable_states(level) -> Array:
 	var initial = Rules.initial_state(level)
@@ -276,13 +252,11 @@ static func run(t) -> void:
 		var initial = Rules.initial_state(level)
 		t.check(not Rules.can_auto_finish(level, initial), "%s: initial not auto-finish" % fname)
 		t.check(Helpers.every_nonempty_subset_has_unblocked(level), "%s: every non-empty subset peels" % fname)
-		# Independent geometry oracle agrees for all corridors.
+		# Independent float geometry oracle agrees for every vehicle.
 		for i in range(level.vehicles.size()):
-			var v = level.vehicles[i]
-			for c in range(v.exit_directions.size()):
-				var brute: Array[String] = Helpers.brute_corridor_blocker_ids(level, i, v.exit_directions[c])
-				var geom: Array[String] = Geometry.corridor_blockers_ids(level, i, v.exit_directions[c])
-				t.arr_eq(geom, brute, "%s: geometry matches cell oracle %s/%s" % [fname, v.id, v.exit_directions[c]])
+			var brute: Array[String] = Helpers.brute_forward_blocker_ids_float(level, i)
+			var geom: Array[String] = Geometry.forward_blocker_ids(level, i)
+			t.arr_eq(geom, brute, "%s: geometry matches independent oracle for %s" % [fname, level.vehicles[i].id])
 
 		# Deterministic random legal dispatch walk + invariants.
 		var rng: Array = [1234 + fname.length() * 97]

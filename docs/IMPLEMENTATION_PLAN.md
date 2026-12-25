@@ -1,8 +1,8 @@
 # Operator — Implementation Plan
 
 **Plan version:** 1.2 (2026-12-24) — adds Vault, Call Frank and deferred courier decisions
-**Rules version:** 1 (see [GAME_RULES.md](GAME_RULES.md))
-**Status:** Milestone 1 complete (pure core rules, corridor/peeling validator, exact solver including `next_winning_action`, headless tests and validated example level). Next: Milestone 2 (single-level grey-box prototype). This document remains the working plan for the first prototype and the route to release.
+**Rules version:** 2 (see [GAME_RULES.md](GAME_RULES.md))
+**Status:** Milestone 2 implemented and revised for `rulesVersion = 2`: grey-box single-level prototype with oriented arbitrary-angle garage buses, separate garage camera viewport, procedural layout generator, full presentation/animation/outcome/timer/Back confirm, verified on desktop/headless and on the shared `medium_phone_36` emulator. No physical phone was attached, so the physical-phone debug install/manual pass remains outstanding. Next: Milestone 3. This document remains the working plan for the first prototype and the route to release.
 
 ---
 
@@ -40,7 +40,7 @@ A commute-friendly, icon-driven Android puzzle game (with a planned PC/Steam por
 ### 1.4 Why this is tractable
 
 - The garage is **exit-only**, so every player action permanently removes one garage vehicle. The game graph is acyclic and has depth = number of vehicles.
-- Blocking is static and monotonic: an unblocked vehicle has at least one clear straight-line exit corridor to a screen edge. The "always at least one unblocked vehicle" invariant is validated by peeling (a single-corridor DAG is the special case).
+- Blocking is static and monotonic: each vehicle has an oriented bounding footprint at an arbitrary angle 0–359° and one forward exit corridor (the sweep of that footprint along its facing angle to the garage boundary). It is unblocked iff that corridor is clear in the remaining garage mask. Arbitrarily many blockers are allowed; the "always at least one unblocked vehicle" invariant is validated by peeling the directed blocker graph.
 - With immediate refills, the waiting row is uniquely determined by which tourists have boarded. The solver does not need to search over queue animations or timing.
 - The board starts small: a handful of parking bays, a handful to a dozen vehicles, a short waiting row. **Later/harder levels may use 20–30 vehicles**; solver runtime, state counts, UI density and fun are measured to find the real ceiling rather than freezing a dozen as a design limit.
 - All animation and timing live outside the rules engine. There are no physics, no real-time input and no randomness at runtime.
@@ -158,8 +158,8 @@ Godot is cross-platform, so publishing this game on Steam for PC is a relatively
 
 | Type | Responsibility |
 | --- | --- |
-| `LevelDef` | Immutable parsed level: queues, pattern, derived `feedStream`, waiting slots `W`, parking bays `P`, vehicle list, logical colour IDs, `exitPaths` per allowed exit corridor, layout metadata (footprints + exit directions), `rulesVersion`, solver metadata. |
-| `VehicleDef` | `id`, `type`, `colour`, `capacity`, `layout`, derived corridor blocker sets. |
+| `LevelDef` | Immutable parsed level: queues, pattern, derived `feedStream`, waiting slots `W`, parking bays `P`, vehicle list, logical colour IDs, per-vehicle flat `exitPaths`, oriented pose metadata, `rulesVersion`, solver metadata. |
+| `VehicleDef` | `id`, `type`, `colour`, `capacity`, oriented `pose` (center, angle, length, width), derived blocker indices/mask. |
 | `GameState` | Immutable snapshot: waiting slots (`colour` or empty), feed cursor, garage vehicle set, parked vehicles in dispatch order with `onboard` counts, departed set, outcome enum, action count. |
 | `Action` | Dispatch `vehicleId`. |
 | `Event` | Presentation-neutral fact: `vehicle_dispatched`, `tourist_boarded`, `slot_refilled`, `vehicle_departed`, `outcome_changed`. Auto-finish events may be emitted by the `auto_finish` helper using the same event types. |
@@ -183,8 +183,8 @@ Vault state (`vaulted` flags, ordering, unlocks) and Frank hint bookkeeping (cal
 LevelDef.from_json(data) -> Result
 GameState.initial(level: LevelDef) -> GameState
 Core.legal_actions(level, state) -> Array[String]       # vehicle IDs
-Core.is_unblocked(level, state, vehicle_id) -> bool     # at least one clear exit corridor
-Core.blocked_feedback(level, state, vehicle_id) -> {corridor, blocker_id, ...}  # read-only hint for bump animation
+Core.is_unblocked(level, state, vehicle_id) -> bool     # forward corridor clear
+Core.blocked_feedback(level, state, vehicle_id) -> {angle, blocker_id, distance_fixed, ...}  # read-only bump hint
 Core.can_auto_finish(level, state) -> bool              # all remaining garage vehicles unblocked + free bays >= garage count
 Core.auto_finish(level, state) -> ActionResult          # all remaining dispatches + final cascade; outcome WIN
 Core.apply_action(level, state, vehicle_id) -> ActionResult
@@ -328,10 +328,10 @@ Detailed unit tests must cover at least:
 - No-op/rejected dispatch does not emit events, change state or start the timer. Blocked-tap feedback returns nearest blocker/corridor hints without mutating state.
 
 **Exit corridors and peeling**
-- Single-corridor case behaves as static prerequisite DAG; multiple corridors mean "unblocked iff any corridor clear".
-- Corridor blockers are derived from footprints + exit directions and match `exitPaths`; invalid geometry rejected.
+- Oriented footprint/pose geometry at arbitrary angles 0–359°; one forward corridor per vehicle, swept footprint to the garage boundary. Arbitrarily many blockers per corridor.
+- Corridor blockers are derived from oriented pose geometry (fixed-point integer geometry, SAT) and must match flat `exitPaths`; invalid geometry rejected.
 - Peeling removes all vehicles, and every non-empty subset produced by random removal keeps an unblocked vehicle.
-- Validator rejects levels with a deadlocked remaining subset, empty exit directions, overlapping/out-of-bounds footprints or mismatched exitPaths.
+- Validator rejects levels with a deadlocked remaining subset (blocker cycle), invalid angles/sizes, overlapping/touching or out-of-bounds rotated footprints, or mismatched exitPaths.
 - Blocked-tap feedback for a blocked vehicle identifies nearest blocker deterministically; parking-full feedback is a different presentation path.
 
 **Outcomes and invariants**
@@ -389,7 +389,7 @@ From top to bottom:
 1. **Queue area:** vertical columns of tourists, clipped viewport; front tourist nearest waiting row; scrolling reveal as feed advances. Backgrounds neutral and low-contrast so colours read clearly.
 2. **Waiting row:** `W` single-tourist slots, horizontal; empty slots visibly vacant. This area visually connects queues to parking.
 3. **Parking area:** `P` bays (4–7), parked vehicles, loading/boarding animation. May be arranged in one or two rows if one row cannot give long vehicles enough length on a phone; decide in layout spike.
-4. **Garage:** the chaotic Rush Hour-style area, using as much screen real estate as useful. There is no fixed exit lane or target spot; an unblocked vehicle drives straight off-screen along a clear exit corridor, disappears, and reappears in parking. Blocked vehicles get the bump-and-shake feedback on tap; unblocked ones are subtly highlighted. No counts.
+4. **Garage:** a chaotic separate location/camera viewport, not a grid. Buses sit at arbitrary angles 0–359° with oriented footprints. There is no fixed exit lane or target spot; an unblocked vehicle drives straight forward at its facing angle out of the camera viewport, disappears, then reappears from a fixed side (right) into parking. Blocked vehicles move forward until touching the nearest blocker and bump back while the blocker shakes; unblocked ones get a white outline + forward chevron. No counts.
 5. **Minimal HUD:** icon-only back, sound, **Vault** and **Call Frank** controls; no running timer, counts, score or prose during play (Frank's quips are the only text and appear only when called).
 
 When the level is small, empty vertical space is fine; do not stretch vehicles into unreadable shapes. Layout uses anchors/safe-area insets so tall phones and notches work. Later hard levels may have 20–30 vehicles; garage density and touch-target size then become the limiting layout factors and must be tested before accepting such levels.
@@ -420,9 +420,9 @@ When the level is small, empty vertical space is fine; do not stretch vehicles i
 - The UI state machine: `BOOT → READY → RESOLVING → READY | AUTO_FINISHING | WON | DEADLOCK_LOSS | DOOMED_LOSS`; overlays/dialogs add `CONFIRM_FORFEIT`, `FAIL_OVERLAY` and `RESULT_PANEL`.
 - In `READY`, taps on vehicles are accepted. In every other state, gameplay input is ignored or handled by the overlay.
 - On valid dispatch: call core once, set `RESOLVING`, play `events` in order, then evaluate outcome/auto-finish and return to `READY` or the appropriate end state.
-- **Blocked tap:** tapped vehicle pulls a short distance along a blocked exit corridor, bumps into the nearest blocking vehicle and returns to its spot; the bumped vehicle shakes briefly. Keep it fast (~150–300 ms total), readable and informational; if several exit corridors are blocked, pick one deterministically for the bump. State, timer and save are untouched.
+- **Blocked tap:** tapped vehicle moves forward along its facing angle until it reaches contact with the nearest blocking vehicle, bumps and returns to its spot; the bumped vehicle shakes briefly. Contact distance comes from core fixed-point geometry; animation is presentation-only. State, timer and save are untouched.
 - **Parking-full tap:** distinct quick cue (vehicle nudges toward parking while the parking indicator/bays shake), no state change, timer not started. Must not look identical to a blocked-vehicle bump.
-- **Garage exit/arrival animation:** an unblocked vehicle drives straight off-screen along its clear exit corridor; no route between garage edge and parking is shown. It reappears in an orderly parking bay. Starting durations (tune by feel):
+- **Garage exit/arrival animation:** an unblocked vehicle drives straight forward at its facing angle until clipped by the garage camera viewport; no route between garage viewport and parking is shown. It reappears from the fixed right side, aligned horizontally, and slides into its parking bay. Starting durations (tune by feel):
   - vehicle leaves garage / reappears and parks: ~180–250 ms;
   - each boarding step + refill: ~70–120 ms;
   - departure: ~180–250 ms;
@@ -567,7 +567,7 @@ Properties:
 
 ### 8.4 Offline level pipeline (Milestone 4+)
 
-1. **Define candidate:** choose tier, `W`, `P`, colours, vehicle capacities, queue colours, feed pattern and garage layout. Give each vehicle footprint and allowed exit directions, derive corridor blockers, and ensure colour capacity/tourist equality by construction.
+1. **Define candidate:** choose tier, `W`, `P`, colours, vehicle capacities, queue colours, feed pattern and oriented garage poses/angles. Use `tools/layout_generator.gd` to place non-overlapping arbitrary-angle footprints, derive forward blockers and filter peeling-valid layouts; ensure colour capacity/tourist equality by construction.
 2. **Solve and count:** exact solver proves winnability, extracts one full-dispatch witness and counts/caps solutions; collect metrics.
 3. **Filter:** reject unsolvable, over-budget search, trivial, degenerate, or initial-auto-finish candidates. Reject candidates with 20–30 vehicles if solver latency or display density exceeds budget.
 4. **Validate:** structural + corridor geometry + peeling + solver + layout checks; confirm initial state is not auto-finish.
@@ -758,9 +758,9 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 - Godot pinned to 4.8 in `project.godot`; pure core in `src/core/`, headless tools in `tools/`, tests in `tests/`, provisional type table in `data/vehicle_types.json`, validated example in `data/levels/proto-example.json`.
 - Commands: `tests/run_tests.gd` (2077 checks across feed, corridors/peeling, rules, solver oracle, validator and deterministic property/fuzz tests), `tools/validate_levels.gd`, `tools/solve_level.gd`, `tools/replay_witness.gd`, `tools/update_level_proof.gd`.
 - Desktop measurement on the example: 5 reachable states, 11 exact metrics keys, 4 winnable/witness cache entries, full exact solve/count/metrics ~0.7 ms headless on the development machine (GDScript; representational only, not a device benchmark). Early doom/Frank use the same memoised `is_winnable`/`next_winning_action` cache.
-- Format clarifications discovered during implementation and recorded in `docs/LEVEL_FORMAT.md`: required top-level `garage` width/height for bounds/corridor edges, `exitPaths[k]` aligned with `exitDirections[k]` (blocker arrays compared as sets), canonical `contentHash` field list, and the provisional `vehicle_types.json` schema. `rulesVersion` remains 1; no rules changed.
+- Format clarifications discovered during implementation and recorded in `docs/LEVEL_FORMAT.md`: required top-level `garage` width/height for bounds/corridor edges, `exitPaths[k]` aligned with `exitDirections[k]` (blocker arrays compared as sets), canonical `contentHash` field list, and the provisional `vehicle_types.json` schema. At M1 exit `rulesVersion` was 1; superseded by the v2 oriented-garage revision below.
 
-### Milestone 2 — Single-level grey-box prototype with all mechanics
+### Milestone 2 — Single-level grey-box prototype with all mechanics (implemented; physical-phone run outstanding)
 
 **Deliverables**
 - One verified prototype level file (capacity table provisional; 3 colours, 2 queues alternating, ~4–5 waiting slots, 4 parking bays, 6–8 vehicles, exit-corridor geometry, cascades and at least one potential early-doom mistake; initial state not auto-finish).
@@ -779,7 +779,23 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 - Blocked/full taps produce minimum-viable bump/shake and parking-full feedback, never change state or timer.
 - Auto-finish triggers only when required and stops timer at trigger; early doom fires correctly on constructed doomed branches and does not fire on winnable states.
 - Loss overlay lets the cascade finish, shows over the upper screen, preserves final board, never auto-resets; Restart resets; Back flow works; orientation stays portrait.
-- Rules remain unchanged from `rulesVersion = 1`; any discovered ambiguity is written down and resolved explicitly before proceeding.
+- Rules remain unchanged from `rulesVersion = 1` at original M2 exit; superseded by the v2 oriented-garage revision below; any discovered ambiguity is written down and resolved explicitly before proceeding.
+
+**Milestone 2 implementation record (2026-12-24):**
+- Prototype level `data/levels/prototype-01.json`: 3 colours, 2 alternating queues (`pattern [0,1]`), 6 car vehicles (capacity 4), 4 waiting slots, 4 parking bays, single-corridor vertical lane geometry; validated with 85 reachable states, 30 solutions, witness `v0,v1,v2,v4,v5,v3`, and proven early-doom branch `v0 → v3` (and immediate-deadlock branch `v0 → v1 → v2 → v3`). Initial state is not auto-finish.
+- Presentation in `src/presentation/` (`level_screen.tscn/.gd`, `board_view.gd`, `vehicle_view.gd`, `overlay_view.gd`, token art, UI state) plus `src/app/run_timer.gd`, `src/app/score_placeholder.gd` and default theme palette in `src/themes/default_palette.gd`. All visual state is driven from `Core` queries/`ActionResult` events; no rules logic was duplicated. Added only read-only core queries `Core.clear_corridor`, `Core.rejection_reason`, `Core.is_parking_full`; `rulesVersion` remains 1.
+- Implemented grey-box queues/waiting row/parking/garage with neutral tourist/vehicle bodies and colour ink shapes, unblocked outline+chevron, event-ordered dispatch exit/reappear, boarding/refill/departure animation, blocked bump + blocker shake, distinct parking-full nudge/shake, auto-finish overlapped exit + cascade to win, icon/number-only win panel with placeholder score/time, upper-screen compact fail overlays (distinct deadlock/doom icons), icon-only forfeit confirm and menu placeholder, hidden run timer with background/confirm pause, Restart and portrait project settings.
+- Verification: `tests/run_tests.gd` 2107 checks pass; `tests/run_ui_tests.gd` 4755 checks pass (including 100 randomized tap/core+visual consistency steps, double-dispatch input lock, auto-finish trigger/timing, deadlock and early-doom branches, fail panel upper placement, Back confirm pause/resume/cancel/forfeit, Restart and timer lifecycle); `tools/validate_levels.gd` validates both levels; desktop scene rendered via OpenGL screenshots.
+- Android: headless debug export produced `build/operator-debug.apk` (~27 MB, package `eu.logophilia.operator`, ignored by git); installed and launched on the shared `medium_phone_36` emulator (API 36). Verified portrait rendering, touch dispatch `v0`, early-doom `v3`, Android Back confirm dialog, cancel restoring the frozen board, and no Godot script errors in logcat. No physical phone was attached, so the physical-phone debug install/manual pass is the only M2 deliverable still outstanding.
+- Scoring/time on the win panel is a documented Milestone 2 placeholder (`src/app/score_placeholder.gd`, base 1000 + 50–200 bonus); final formula remains Milestone 5.
+
+**Milestone 2 oriented-garage revision (2026-12-25, rulesVersion 2):**
+- User decision: move to authoritative oriented arbitrary-angle geometry (Option B). Buses have rotated rectangular footprints at integer angles 0–359° and move only forward along their facing angle; a tapped blocked bus moves to exact contact with the nearest blocker and back. The garage is rendered as a separate camera viewport with clipped exits; dispatched buses reappear from the fixed right side into the parking area.
+- Format/core: `schemaVersion = 2`, `rulesVersion = 2`; per-vehicle `pose {x,y,angle,length,width}` and flat `exitPaths`; single forward swept corridor to garage bounds; arbitrary blocker counts; fixed-point integer geometry with precomputed 360° trig table, convex swept hull + SAT intersection, monotonic binary-search contact distance, exact layout/sweep validation and peeling. Rules/solver/state transitions unchanged except geometry queries; all existing levels re-solved/re-proved (new content hashes, same gameplay metrics where blocker graphs preserved).
+- Procedural layout creation: `tools/layout_generator.gd` deterministically places non-overlapping rotated buses at arbitrary angles inside the garage, derives forward blockers, filters peeling-valid layouts, and can update a schema-v2 level template; manual pose fixes remain possible. Tests cover generated layouts, deterministic seeds, independent float geometry oracle and validator compatibility.
+- Levels migrated: `proto-example.json` uses vertical 270° poses; `prototype-01.json` uses three diagonal lanes at 225°/45°/135° preserving the original 6-vehicle blocker graph, 30 solutions, 85 states and early-doom branch `v0 → v3`. New contentHash values: proto-example `85deae96...`, prototype-01 `e185bf65...`.
+- Presentation: `BoardView` draws a grid-free garage camera viewport with corner brackets; `VehicleView` is rotated to pose angle, front chevron on local +x; garage vehicles live in a clipped garage layer, parking vehicles in a parking layer; exit animation is clipped at the camera viewport edge, reappearance slides in from screen right; blocked bump travels exact core contact distance and shakes blocker; auto-finish overlaps all remaining camera-view exits.
+- Tests after revision: core `tests/run_tests.gd` 2188 checks pass (including layout generator); UI `tests/run_ui_tests.gd` 5958 checks pass (including rotated visual/layer sync); validator validates both levels. Android debug APK rebuilt and re-verified on `medium_phone_36` emulator (see below).
 
 ### Milestone 3 — Single-level Android hardening and pipeline decisions
 
@@ -789,7 +805,7 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 - Layout calibration for phone aspect ratios; initial vehicle capacity table trial (car 4, minibus 8, coaster 12, long bus 16, double-decker 24 candidate) and parking-bay arrangement, including dense garage layouts.
 - First cut of free/paid build flavors with distinct IDs, explicit paid-file exclusion and CI artifact scan (leaderboard plugins not added yet).
 - Play Games Services compatibility spike on a signed AAB (paid path only; not wired into gameplay yet); document result and chosen leaderboard route/backend.
-- Freeze `schemaVersion = 1`, finalize `vehicle_types.json`, confirm `W` bands, `P` band (target 4–7) and rules version.
+- Freeze `schemaVersion = 2` / `rulesVersion = 2`, finalize `vehicle_types.json`, confirm `W` bands, `P` band (target 4–7) and capacity table.
 
 **Exit criteria**
 - Early-doom/auto-finish strategy chosen (on-device vs precomputed lookup) with measured numbers.
@@ -865,7 +881,7 @@ Not scheduled: the clearing/wildcard courier (section 4.10.2). It would be a new
 | D-001 | Use Godot 4.x + GDScript, 2D Compatibility renderer. Android phones in portrait first; PC/Steam later from the same project via desktop exports + GodotSteam. | Accepted (revised 2026-12-24) |
 | D-002 | One pure deterministic rules core shared by game, solver, validator, tests. | Accepted |
 | D-003 | Rules version 1 frozen; pre-implementation revisions allowed before code/levels exist; changes after implementation require re-solve/re-validation of all levels. | Accepted |
-| D-004 | Garages are exit-only; vehicles exit along straight-line corridors to allowed screen edges; unblocked iff at least one corridor is clear; peeling invariant replaces sole reliance on DAG acyclicity. | Accepted (revised 2026-12-24) |
+| D-004 | Garages are exit-only; vehicles exit along straight-line corridors; unblocked iff corridor clear; peeling invariant validates the blocker graph. | Accepted (revised 2026-12-24; superseded by D-029 oriented single-forward-corridor geometry 2026-12-25) |
 | D-005 | Boarding eligibility: parked, free seat, matching colour waiting. Pick fewest remaining seats; tie-break oldest parked; board one tourist, refill immediately, depart when full, re-scan. | Accepted (updated from oldest-first-only) |
 | D-006 | Cascades are strictly sequential; player input is locked during resolution and animation. Logic resolves before animation. | Accepted |
 | D-007 | No undo, recall, cheats, auto-playing hints, special vehicles or decoys. Unlimited restart. Frank is a manual highlight-only hint meta feature (D-026); Vault is a skip/archive meta feature (D-025). | Accepted (revised 2026-12-24) |
@@ -890,13 +906,13 @@ Not scheduled: the clearing/wildcard courier (section 4.10.2). It would be a new
 | D-026 | **Call Frank** included: on-demand next-move hint from exact solver at current state; angry Frank face + short localized quip from small rotating table (the only in-game prose); highlights the garage bus to tap with glow/outline/vibration; no auto-dispatch; no winning move = no highlight and no charge; each successful call applies score penalty, marks run hinted, floor zero; clean scores rank above hinted; available in both editions. | Accepted |
 | D-027 | Clearing/wildcard courier deferred, not in v1. If ever adopted, it requires a new `rulesVersion` changing the win condition to “all tourists are in buses”, solver/witness/solution/auto-finish updates, and an explicit courier removal/refill rule; removing tourists alone can still jam parking because buses only depart when full. | Deferred |
 | D-028 | Add `AGENT.md` orientation for future sessions (plus `AGENTS.md` pointer) covering authority order, rule invariants, Vault/Frank/courier status, repo state, and Android emulator startup from the shared `medium_phone_36` AVD; emulator is shared, GUI detached start, never wipe. | Accepted |
+| D-029 | **Oriented arbitrary-angle garage geometry (rulesVersion 2 / schemaVersion 2):** vehicles have rotated rectangular footprints at integer angles 0–359° and move only forward along their facing angle; one forward swept corridor per vehicle to garage bounds; arbitrary blocker counts; exact fixed-point integer geometry; procedural layout generator; garage presentation is a separate camera viewport with clipped exits and fixed-right-side parking arrival. | Accepted (2026-12-25; supersedes cardinal grid corridors of D-004/D-022) |
 
 ---
 
 ## 14. Immediate next actions
 
-1. Milestone 1 is complete: core rules, validator, exact solver, headless tests and validated example level are in the repository. Read `AGENT.md` and its headless commands before continuing.
-2. Proceed with Milestone 2: create the grey-box single-level screen using `Core`/`Solver`, replay `ActionResult` events, and implement tap dispatch, bump/shake and parking-full feedback.
-3. Add timer lifecycle, auto-finish overlapped presentation, upper-screen fail overlay preserving the frozen board, Restart and Back confirm.
-4. Use `Solver.next_winning_action` in the prototype/UI seam for Call Frank later (Milestones 4–5); keep Vault and Frank meta features out of core rules.
-5. Keep the clearing courier out of v1.
+1. Milestone 2 (oriented-garage rulesVersion 2) is implemented and verified on desktop/emulator; run the pending physical-phone Android debug install + manual QA pass when a device is attached.
+2. Proceed with Milestone 3: local save of best score/solved status, icon-only settings placeholder, device performance measurements (cold start, frame time, solver latency, APK/AAB size), layout calibration and provisional vehicle capacity table trial.
+3. Start the build-flavor isolation work (`src/paid/**` exclusion, level pack manifests, artifact scan) and the Play Games/leaderboard compatibility spike before committing to leaderboard packaging.
+4. Keep Vault and Call Frank meta features for Milestones 4–5 (`Solver.next_winning_action` is already available); keep the clearing courier out of v1.

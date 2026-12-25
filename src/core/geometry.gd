@@ -1,67 +1,230 @@
 extends RefCounted
-## Pure garage geometry: footprint/corridor blocker derivation, layout
-## validation, nearest-blocker feedback and the peeling invariant.
+## Pure deterministic oriented garage geometry (rulesVersion 2).
+## All calculations are integer/fixed-point; no floats. Fixed coordinate scale
+## is 64 units per design unit; trig table scale is 65536.
 
 const LevelDef = preload("res://src/core/level_def.gd")
 const GameState = preload("res://src/core/game_state.gd")
+const Trig = preload("res://src/core/trig_table.gd")
+
+const FIXED: int = 64
+const TRIG_SCALE: int = 65536
 
 
-static func rects_overlap(ax: int, ay: int, aw: int, ah: int, bx: int, by: int, bw: int, bh: int) -> bool:
-	return ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah
+static func round_div(num: int, den: int) -> int:
+	if den == 0:
+		return 0
+	if num >= 0:
+		return (num + den / 2) / den
+	return -((-num + den / 2) / den)
 
 
-static func corridor_blockers_indices(level: LevelDef, vehicle_index: int, direction: String) -> Array[int]:
-	## Derive the blockers of one straight corridor from footprint geometry.
-	## Returned indices are in level vehicle order.
-	var out: Array[int] = []
+static func all_angles_valid() -> bool:
+	return Trig.COS.size() == 360 and Trig.SIN.size() == 360
+
+
+static func heading_fixed(angle: int) -> Vector2i:
+	return Vector2i(Trig.cos_fp(angle), Trig.sin_fp(angle))
+
+
+static func vehicle_corners_fixed(v: RefCounted) -> Array:
+	## Returns the four oriented footprint corners in fixed-point coordinates,
+	## in consistent winding order around the rectangle.
+	var cos_fp: int = Trig.cos_fp(v.pose_angle)
+	var sin_fp: int = Trig.sin_fp(v.pose_angle)
+	var cx: int = int(v.pose_x) * FIXED
+	var cy: int = int(v.pose_y) * FIXED
+	var l: int = int(v.length)
+	var w: int = int(v.width)
+	var den: int = 2 * TRIG_SCALE
+	var corners: Array = []
+	# Doubled local coordinates: (±length, ±width).
+	var local_pairs: Array = [
+		Vector2i(l, w),
+		Vector2i(l, -w),
+		Vector2i(-l, -w),
+		Vector2i(-l, w),
+	]
+	for lp in local_pairs:
+		var lx2: int = int(lp.x)
+		var ly2: int = int(lp.y)
+		var ox: int = round_div((lx2 * cos_fp - ly2 * sin_fp) * FIXED, den)
+		var oy: int = round_div((lx2 * sin_fp + ly2 * cos_fp) * FIXED, den)
+		corners.append(Vector2i(cx + ox, cy + oy))
+	return corners
+
+
+static func _project_polygon(poly: Array, axis: Vector2i) -> Dictionary:
+	var ax: int = int(axis.x)
+	var ay: int = int(axis.y)
+	var first: Vector2i = poly[0]
+	var min_v: int = int(first.x) * ax + int(first.y) * ay
+	var max_v: int = min_v
+	for i in range(1, poly.size()):
+		var p: Vector2i = poly[i]
+		var val: int = int(p.x) * ax + int(p.y) * ay
+		if val < min_v:
+			min_v = val
+		if val > max_v:
+			max_v = val
+	return {"min": min_v, "max": max_v}
+
+
+static func _edge_axes(poly: Array) -> Array:
+	var axes: Array = []
+	var n: int = poly.size()
+	for i in range(n):
+		var a: Vector2i = poly[i]
+		var b: Vector2i = poly[(i + 1) % n]
+		var ex: int = int(b.x) - int(a.x)
+		var ey: int = int(b.y) - int(a.y)
+		if ex == 0 and ey == 0:
+			continue
+		axes.append(Vector2i(-ey, ex))
+	return axes
+
+
+static func polygons_intersect_closed(poly_a: Array, poly_b: Array) -> bool:
+	## SAT for convex polygons, counting boundary touch as intersection.
+	if poly_a.is_empty() or poly_b.is_empty():
+		return false
+	var axes: Array = _edge_axes(poly_a)
+	for ax in _edge_axes(poly_b):
+		axes.append(ax)
+	for axis in axes:
+		var pa: Dictionary = _project_polygon(poly_a, axis)
+		var pb: Dictionary = _project_polygon(poly_b, axis)
+		if int(pa["max"]) < int(pb["min"]) or int(pb["max"]) < int(pa["min"]):
+			return false
+	return true
+
+
+static func polygons_overlap_positive(poly_a: Array, poly_b: Array) -> bool:
+	## SAT for convex polygons; boundary-only contact is not an overlap.
+	if poly_a.is_empty() or poly_b.is_empty():
+		return false
+	var axes: Array = _edge_axes(poly_a)
+	for ax in _edge_axes(poly_b):
+		axes.append(ax)
+	for axis in axes:
+		var pa: Dictionary = _project_polygon(poly_a, axis)
+		var pb: Dictionary = _project_polygon(poly_b, axis)
+		if int(pa["max"]) <= int(pb["min"]) or int(pb["max"]) <= int(pa["min"]):
+			return false
+	return true
+
+
+static func translate_polygon(poly: Array, dx_fixed: int, dy_fixed: int) -> Array:
+	var out: Array = []
+	for p in poly:
+		out.append(Vector2i(int(p.x) + dx_fixed, int(p.y) + dy_fixed))
+	return out
+
+
+static func _cross(o: Vector2i, a: Vector2i, b: Vector2i) -> int:
+	return (int(a.x) - int(o.x)) * (int(b.y) - int(o.y)) - (int(a.y) - int(o.y)) * (int(b.x) - int(o.x))
+
+
+static func _sort_points(points: Array) -> Array:
+	var sorted: Array = points.duplicate()
+	# Small insertion sort; deterministic integer ordering, no comparator overhead.
+	for i in range(1, sorted.size()):
+		var key: Vector2i = sorted[i]
+		var j: int = i - 1
+		while j >= 0:
+			var cur: Vector2i = sorted[j]
+			if int(cur.x) < int(key.x) or (int(cur.x) == int(key.x) and int(cur.y) <= int(key.y)):
+				break
+			sorted[j + 1] = cur
+			j -= 1
+		sorted[j + 1] = key
+	return sorted
+
+
+static func convex_hull(points: Array) -> Array:
+	## Monotonic chain over integer Vector2i points; removes duplicates and
+	## collinear interior points. Returns hull in counter-clockwise order.
+	var sorted: Array = _sort_points(points)
+	var unique: Array = []
+	for p in sorted:
+		if unique.is_empty() or unique[unique.size() - 1] != p:
+			unique.append(p)
+	if unique.size() <= 2:
+		return unique
+	var lower: Array = []
+	for p2 in unique:
+		while lower.size() >= 2 and _cross(lower[lower.size() - 2], lower[lower.size() - 1], p2) <= 0:
+			lower.pop_back()
+		lower.append(p2)
+	var upper: Array = []
+	for i in range(unique.size() - 1, -1, -1):
+		var p3: Vector2i = unique[i]
+		while upper.size() >= 2 and _cross(upper[upper.size() - 2], upper[upper.size() - 1], p3) <= 0:
+			upper.pop_back()
+		upper.append(p3)
+	lower.pop_back()
+	upper.pop_back()
+	var hull: Array = []
+	for p4 in lower:
+		hull.append(p4)
+	for p5 in upper:
+		hull.append(p5)
+	return hull
+
+
+static func _far_distance_design(level: LevelDef, v: RefCounted) -> int:
+	return level.garage_width + level.garage_height + int(v.length) + int(v.width) + 16
+
+
+static func _translation_fixed_for_distance(angle: int, distance_design: int) -> Vector2i:
+	var cos_fp: int = Trig.cos_fp(angle)
+	var sin_fp: int = Trig.sin_fp(angle)
+	var dist_fixed: int = distance_design * FIXED
+	return Vector2i(
+		round_div(cos_fp * dist_fixed, TRIG_SCALE),
+		round_div(sin_fp * dist_fixed, TRIG_SCALE)
+	)
+
+
+static func sweep_polygon(level: LevelDef, vehicle_index: int, distance_design: int = -1) -> Array:
+	## Convex hull of the vehicle footprint translated forward from 0 to the
+	## given forward distance (design units). Default extends fully out of garage.
 	var v = level.vehicles[vehicle_index]
+	var corners: Array = vehicle_corners_fixed(v)
+	var dist: int = distance_design if distance_design >= 0 else _far_distance_design(level, v)
+	var trans: Vector2i = _translation_fixed_for_distance(v.pose_angle, dist)
+	var moved: Array = translate_polygon(corners, trans.x, trans.y)
+	var all_points: Array = []
+	for p in corners:
+		all_points.append(p)
+	for p2 in moved:
+		all_points.append(p2)
+	return convex_hull(all_points)
+
+
+static func forward_blocker_indices(level: LevelDef, vehicle_index: int) -> Array[int]:
+	var out: Array[int] = []
+	var sweep: Array = sweep_polygon(level, vehicle_index)
 	for j in range(level.vehicles.size()):
 		if j == vehicle_index:
 			continue
-		var b = level.vehicles[j]
-		if not rects_overlap(v.x, v.y, v.width, v.height, b.x, b.y, b.width, b.height):
-			# Keep the general ray-rectangle test below; non-overlapping with v
-			# still allows b to sit inside the corridor.
-			pass
-		var intersects: bool = false
-		match direction:
-			"left":
-				# Rows of v, columns [0, v.x).
-				intersects = _ranges_intersect(b.y, b.y + b.height, v.y, v.y + v.height) and b.x < v.x and b.x + b.width > 0
-			"right":
-				# Rows of v, columns [v.x + v.width, garage_width).
-				intersects = _ranges_intersect(b.y, b.y + b.height, v.y, v.y + v.height) and b.x + b.width > v.x + v.width and b.x < level.garage_width
-			"up":
-				# Columns of v, rows [0, v.y).
-				intersects = _ranges_intersect(b.x, b.x + b.width, v.x, v.x + v.width) and b.y < v.y and b.y + b.height > 0
-			"down":
-				# Columns of v, rows [v.y + v.height, garage_height).
-				intersects = _ranges_intersect(b.x, b.x + b.width, v.x, v.x + v.width) and b.y + b.height > v.y + v.height and b.y < level.garage_height
-		if intersects:
+		var corners: Array = vehicle_corners_fixed(level.vehicles[j])
+		if polygons_intersect_closed(sweep, corners):
 			out.append(j)
 	return out
 
 
-static func _ranges_intersect(a_start: int, a_end: int, b_start: int, b_end: int) -> bool:
-	return a_start < b_end and b_start < a_end
-
-
-static func corridor_blockers_ids(level: LevelDef, vehicle_index: int, direction: String) -> Array[String]:
+static func forward_blocker_ids(level: LevelDef, vehicle_index: int) -> Array[String]:
 	var out: Array[String] = []
-	for idx in corridor_blockers_indices(level, vehicle_index, direction):
+	for idx in forward_blocker_indices(level, vehicle_index):
 		out.append(level.vehicles[idx].id)
 	return out
 
 
 static func expected_exit_paths(level: LevelDef) -> Array:
-	## Derived IDs for every vehicle/corridor, aligned with exit_directions.
 	var result: Array = []
 	for i in range(level.vehicles.size()):
-		var v = level.vehicles[i]
-		var per_vehicle: Array = []
-		for direction in v.exit_directions:
-			per_vehicle.append(corridor_blockers_ids(level, i, direction))
-		result.append(per_vehicle)
+		result.append(forward_blocker_ids(level, i))
 	return result
 
 
@@ -70,98 +233,83 @@ static func validate_layout_and_corridors(level: LevelDef) -> Array[String]:
 	if level.garage_width <= 0 or level.garage_height <= 0:
 		errors.append("garage dimensions must be positive")
 		return errors
+	var gw_fixed: int = level.garage_width * FIXED
+	var gh_fixed: int = level.garage_height * FIXED
 
-	# Footprints inside bounds and non-overlapping.
+	# Pose/footprint bounds.
 	for i in range(level.vehicles.size()):
 		var v = level.vehicles[i]
-		if v.width <= 0 or v.height <= 0:
-			errors.append("vehicle '%s' has non-positive footprint dimensions" % v.id)
-		if v.x < 0 or v.y < 0:
-			errors.append("vehicle '%s' footprint starts outside the garage" % v.id)
-		if v.x + v.width > level.garage_width or v.y + v.height > level.garage_height:
-			errors.append("vehicle '%s' footprint lies outside the %dx%d garage" % [v.id, level.garage_width, level.garage_height])
-		if v.exit_directions.is_empty():
-			errors.append("vehicle '%s' has no allowed exit corridor" % v.id)
-		var seen_dirs: Dictionary = {}
-		for d in v.exit_directions:
-			if not LevelDef.VALID_DIRECTIONS.has(d):
-				errors.append("vehicle '%s' has invalid exit direction '%s'" % [v.id, d])
-			if seen_dirs.has(d):
-				errors.append("vehicle '%s' repeats exit direction '%s'" % [v.id, d])
-			seen_dirs[d] = true
-		if v.exit_paths.size() != v.exit_directions.size():
-			errors.append(
-				"vehicle '%s' exitPaths count %d does not match exitDirections count %d"
-				% [v.id, v.exit_paths.size(), v.exit_directions.size()]
-			)
+		if int(v.length) <= 0 or int(v.width) <= 0:
+			errors.append("vehicle '%s' pose length and width must be positive" % v.id)
+			continue
+		if int(v.pose_angle) < 0 or int(v.pose_angle) > 359:
+			errors.append("vehicle '%s' angle must be in 0..359" % v.id)
+		var corners: Array = vehicle_corners_fixed(v)
+		for p in corners:
+			if int(p.x) < 0 or int(p.x) > gw_fixed or int(p.y) < 0 or int(p.y) > gh_fixed:
+				errors.append(
+					"vehicle '%s' footprint lies outside the %dx%d garage"
+					% [v.id, level.garage_width, level.garage_height]
+				)
+				break
+		# exitPaths refs
+		var seen_listed: Dictionary = {}
+		for raw_bid in v.exit_paths:
+			var bid: String = str(raw_bid)
+			if bid == v.id:
+				errors.append("vehicle '%s' exitPaths references itself" % v.id)
+			if seen_listed.has(bid):
+				errors.append("vehicle '%s' exitPaths has duplicate blocker '%s'" % [v.id, bid])
+			seen_listed[bid] = true
+			if not level.vehicle_index_by_id.has(bid):
+				errors.append("vehicle '%s' exitPaths references unknown vehicle '%s'" % [v.id, bid])
 
+	# Pairwise footprints: closed intersection (overlap or touching) is rejected.
 	for i in range(level.vehicles.size()):
 		var a = level.vehicles[i]
+		var ca: Array = vehicle_corners_fixed(a)
 		for j in range(i + 1, level.vehicles.size()):
 			var b = level.vehicles[j]
-			if rects_overlap(a.x, a.y, a.width, a.height, b.x, b.y, b.width, b.height):
-				errors.append("footprints of vehicles '%s' and '%s' overlap" % [a.id, b.id])
+			var cb: Array = vehicle_corners_fixed(b)
+			if polygons_intersect_closed(ca, cb):
+				errors.append("footprints of vehicles '%s' and '%s' overlap or touch" % [a.id, b.id])
 
-	# exitPaths must exactly match geometry for each allowed corridor.
+	# exitPaths must exactly match the forward sweep blockers.
 	for i in range(level.vehicles.size()):
-		var v = level.vehicles[i]
-		for c in range(v.exit_directions.size()):
-			var direction: String = v.exit_directions[c]
-			if not LevelDef.VALID_DIRECTIONS.has(direction):
-				continue
-			if c >= v.exit_paths.size():
-				continue
-			var listed: Array = v.exit_paths[c]
-			var seen_listed: Dictionary = {}
-			for raw_bid in listed:
-				var bid: String = str(raw_bid)
-				if bid == v.id:
-					errors.append("vehicle '%s' exitPaths[%d] references itself" % [v.id, c])
-				if seen_listed.has(bid):
-					errors.append("vehicle '%s' exitPaths[%d] has duplicate blocker '%s'" % [v.id, c, bid])
-				seen_listed[bid] = true
-				if not level.vehicle_index_by_id.has(bid):
-					errors.append("vehicle '%s' exitPaths[%d] references unknown vehicle '%s'" % [v.id, c, bid])
-			var expected_indices: Array[int] = corridor_blockers_indices(level, i, direction)
-			var expected_set: Dictionary = {}
-			for eidx in expected_indices:
-				expected_set[level.vehicles[eidx].id] = true
-			for raw_bid2 in listed:
-				var bid2: String = str(raw_bid2)
-				if level.vehicle_index_by_id.has(bid2) and bid2 != v.id and not expected_set.has(bid2):
-					errors.append(
-						"vehicle '%s' exitPaths[%d] (%s) lists '%s', which does not intersect the corridor"
-						% [v.id, c, direction, bid2]
-					)
-			for eidx2 in expected_indices:
-				var expected_id: String = level.vehicles[eidx2].id
-				if not seen_listed.has(expected_id):
-					errors.append(
-						"vehicle '%s' exitPaths[%d] (%s) is missing intersecting blocker '%s'"
-						% [v.id, c, direction, expected_id]
-					)
+		var v2 = level.vehicles[i]
+		var listed2: Array[String] = v2.exit_paths
+		var listed_set: Dictionary = {}
+		for raw_bid2 in listed2:
+			listed_set[str(raw_bid2)] = true
+		var expected_indices: Array[int] = forward_blocker_indices(level, i)
+		var expected_set: Dictionary = {}
+		for eidx in expected_indices:
+			expected_set[level.vehicles[eidx].id] = true
+		for raw_bid3 in listed2:
+			var bid3: String = str(raw_bid3)
+			if level.vehicle_index_by_id.has(bid3) and bid3 != v2.id and not expected_set.has(bid3):
+				errors.append(
+					"vehicle '%s' exitPaths lists '%s', which does not intersect its forward corridor"
+					% [v2.id, bid3]
+				)
+		for eidx2 in expected_indices:
+			var eid: String = level.vehicles[eidx2].id
+			if not listed_set.has(eid):
+				errors.append(
+					"vehicle '%s' exitPaths is missing intersecting blocker '%s'"
+					% [v2.id, eid]
+				)
 	return errors
-
-
-static func corridor_clear(level: LevelDef, garage_mask: int, vehicle_index: int, corridor_index: int) -> bool:
-	var v = level.vehicles[vehicle_index]
-	if corridor_index < 0 or corridor_index >= v.corridor_blocker_masks.size():
-		return false
-	return (v.corridor_blocker_masks[corridor_index] & garage_mask) == 0
 
 
 static func is_unblocked_in_mask(level: LevelDef, garage_mask: int, vehicle_index: int) -> bool:
 	var v = level.vehicles[vehicle_index]
-	for c in range(v.corridor_blocker_masks.size()):
-		if (v.corridor_blocker_masks[c] & garage_mask) == 0:
-			return true
-	return false
+	return (int(v.blocker_mask) & garage_mask) == 0
 
 
 static func peel(level: LevelDef) -> Dictionary:
-	## Repeatedly removes unblocked vehicles. Deterministic order (lowest
-	## vehicle index first); the fixed point is unique because removal only
-	## clears corridors.
+	## Repeatedly removes vehicles with no remaining blockers. Deterministic
+	## order (lowest vehicle index first); removal only clears corridors.
 	var remaining: int = level.all_vehicles_mask
 	var removed_order: Array[int] = []
 	var count: int = level.vehicles.size()
@@ -170,7 +318,8 @@ static func peel(level: LevelDef) -> Dictionary:
 		for i in range(count):
 			if (remaining & (1 << i)) == 0:
 				continue
-			if is_unblocked_in_mask(level, remaining, i):
+			var v = level.vehicles[i]
+			if (int(v.blocker_mask) & remaining) == 0:
 				chosen = i
 				break
 		if chosen == -1:
@@ -189,45 +338,74 @@ static func peel(level: LevelDef) -> Dictionary:
 	}
 
 
-static func blocker_distance(level: LevelDef, vehicle_index: int, direction: String, blocker_index: int) -> int:
+static func contact_distance_fixed(level: LevelDef, vehicle_index: int, blocker_index: int) -> int:
+	## Minimal forward translation (fixed-point distance units) at which the
+	## moving vehicle's footprint first touches the blocker, or -1 if clear.
+	## Monotonic binary search over convex swept hull + SAT; deterministic ints.
 	var v = level.vehicles[vehicle_index]
 	var b = level.vehicles[blocker_index]
-	match direction:
-		"left":
-			return v.x - (b.x + b.width)
-		"right":
-			return b.x - (v.x + v.width)
-		"up":
-			return v.y - (b.y + b.height)
-		"down":
-			return b.y - (v.y + v.height)
-	return 2147483647
+	var corners: Array = vehicle_corners_fixed(v)
+	var blocker_corners: Array = vehicle_corners_fixed(b)
+	var far_design: int = _far_distance_design(level, v)
+	var far_fixed: int = far_design * FIXED
+	var cos_fp: int = Trig.cos_fp(v.pose_angle)
+	var sin_fp: int = Trig.sin_fp(v.pose_angle)
+
+	var hi: int = far_fixed
+	var lo: int = 0
+	# Ensure hi collides (it should for a blocker).
+	if not _collides_by(hi, corners, blocker_corners, cos_fp, sin_fp):
+		return -1
+	while lo < hi:
+		var mid: int = (lo + hi) / 2
+		if _collides_by(mid, corners, blocker_corners, cos_fp, sin_fp):
+			hi = mid
+		else:
+			lo = mid + 1
+	return hi
 
 
-static func nearest_blocker_for_corridor(level: LevelDef, garage_mask: int, vehicle_index: int, corridor_index: int) -> Dictionary:
-	## Returns nearest remaining blocker along one corridor, or empty dict if
-	## the corridor is clear. Tie-break: lowest blocker vehicle index.
+static func _collides_by(
+	distance_fixed: int,
+	corners: Array,
+	blocker_corners: Array,
+	cos_fp: int,
+	sin_fp: int
+) -> bool:
+	var dx: int = round_div(cos_fp * distance_fixed, TRIG_SCALE)
+	var dy: int = round_div(sin_fp * distance_fixed, TRIG_SCALE)
+	var moved: Array = translate_polygon(corners, dx, dy)
+	var all_points: Array = []
+	for p in corners:
+		all_points.append(p)
+	for p2 in moved:
+		all_points.append(p2)
+	var hull: Array = convex_hull(all_points)
+	return polygons_intersect_closed(hull, blocker_corners)
+
+
+static func nearest_blocker(level: LevelDef, garage_mask: int, vehicle_index: int) -> Dictionary:
 	var v = level.vehicles[vehicle_index]
-	if corridor_index < 0 or corridor_index >= v.exit_directions.size():
-		return {}
-	var direction: String = v.exit_directions[corridor_index]
 	var best_index: int = -1
-	var best_distance: int = 2147483647
-	if corridor_index < v.corridor_blocker_indices.size():
-		for raw_bidx in v.corridor_blocker_indices[corridor_index]:
-			var bidx: int = int(raw_bidx)
-			if (garage_mask & (1 << bidx)) == 0:
-				continue
-			var dist: int = blocker_distance(level, vehicle_index, direction, bidx)
-			if best_index == -1 or dist < best_distance or (dist == best_distance and bidx < best_index):
-				best_index = bidx
-				best_distance = dist
+	var best_dist: int = 2147483647
+	for raw_bidx in v.blocker_indices:
+		var bidx: int = int(raw_bidx)
+		if (garage_mask & (1 << bidx)) == 0:
+			continue
+		var dist: int = contact_distance_fixed(level, vehicle_index, bidx)
+		if dist < 0:
+			continue
+		if best_index == -1 or dist < best_dist or (dist == best_dist and bidx < best_index):
+			best_index = bidx
+			best_dist = dist
 	if best_index == -1:
 		return {}
 	return {
+		"ok": true,
+		"blocked": true,
 		"blocker_index": best_index,
 		"blocker_id": level.vehicles[best_index].id,
-		"distance": best_distance,
-		"corridor_index": corridor_index,
-		"direction": direction,
+		"distance_fixed": best_dist,
+		"angle": int(v.pose_angle),
+		"corridor_index": 0,
 	}

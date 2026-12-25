@@ -90,10 +90,26 @@ static func rejection_reason(level: LevelDef, state: GameState, vehicle_id: Stri
 	return _structural_rejection_reason(level, state, idx)
 
 
+static func clear_corridor(level: LevelDef, state: GameState, vehicle_id: String) -> Dictionary:
+	## Read-only query for presentation/debug: whether the single forward
+	## corridor is clear; returns its heading angle (0..359). Never mutates state.
+	var idx: int = level.vehicle_index(vehicle_id)
+	if idx < 0 or (state.garage_mask & (1 << idx)) == 0:
+		return {"ok": false, "reason": "not_in_garage"}
+	var v = level.vehicles[idx]
+	if Geometry.is_unblocked_in_mask(level, state.garage_mask, idx):
+		return {
+			"ok": true,
+			"corridor_index": 0,
+			"angle": int(v.pose_angle),
+		}
+	return {"ok": false, "reason": "blocked"}
+
+
 static func blocked_feedback(level: LevelDef, state: GameState, vehicle_id: String) -> Dictionary:
-	## Read-only bump-feedback query. Picks the blocked corridor with the nearest
-	## blocker (tie: lowest corridor index in exitDirections order) and returns
-	## the nearest remaining blocker along it. Never mutates state.
+	## Read-only bump-feedback query: nearest remaining blocker along the
+	## vehicle's forward corridor plus exact fixed-point contact distance.
+	## Presentation-only; never mutates state.
 	var idx: int = level.vehicle_index(vehicle_id)
 	if idx < 0:
 		return {"ok": false, "reason": "unknown_vehicle", "vehicle_id": vehicle_id}
@@ -101,32 +117,19 @@ static func blocked_feedback(level: LevelDef, state: GameState, vehicle_id: Stri
 		return {"ok": false, "reason": "not_in_garage", "vehicle_id": vehicle_id}
 	if Geometry.is_unblocked_in_mask(level, state.garage_mask, idx):
 		return {"ok": true, "blocked": false, "vehicle_id": vehicle_id}
-	var v = level.vehicles[idx]
-	var best: Dictionary = {}
-	for c in range(v.exit_directions.size()):
-		var near: Dictionary = Geometry.nearest_blocker_for_corridor(level, state.garage_mask, idx, c)
-		if near.is_empty():
-			continue
-		if best.is_empty():
-			best = near
-		else:
-			var near_dist: int = int(near["distance"])
-			var best_dist: int = int(best["distance"])
-			if near_dist < best_dist or (near_dist == best_dist and int(near["corridor_index"]) < int(best["corridor_index"])):
-				best = near
-	if best.is_empty():
+	var near: Dictionary = Geometry.nearest_blocker(level, state.garage_mask, idx)
+	if near.is_empty():
 		return {"ok": true, "blocked": true, "vehicle_id": vehicle_id}
-	var result: Dictionary = {
+	return {
 		"ok": true,
 		"blocked": true,
 		"vehicle_id": vehicle_id,
-		"corridor_index": int(best["corridor_index"]),
-		"direction": str(best["direction"]),
-		"blocker_id": str(best["blocker_id"]),
-		"blocker_index": int(best["blocker_index"]),
-		"distance": int(best["distance"]),
+		"corridor_index": 0,
+		"angle": int(near["angle"]),
+		"blocker_id": str(near["blocker_id"]),
+		"blocker_index": int(near["blocker_index"]),
+		"distance_fixed": int(near["distance_fixed"]),
 	}
-	return result
 
 
 static func can_auto_finish(level: LevelDef, state: GameState) -> bool:

@@ -25,6 +25,18 @@ static func blocked_feedback(level: LevelDef, state: GameState, vehicle_id: Stri
 	return Rules.blocked_feedback(level, state, vehicle_id)
 
 
+static func clear_corridor(level: LevelDef, state: GameState, vehicle_id: String) -> Dictionary:
+	return Rules.clear_corridor(level, state, vehicle_id)
+
+
+static func rejection_reason(level: LevelDef, state: GameState, vehicle_id: String) -> String:
+	return Rules.rejection_reason(level, state, vehicle_id)
+
+
+static func is_parking_full(level: LevelDef, state: GameState) -> bool:
+	return Rules.is_parking_full(level, state)
+
+
 static func can_auto_finish(level: LevelDef, state: GameState) -> bool:
 	return Rules.can_auto_finish(level, state)
 

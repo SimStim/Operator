@@ -94,7 +94,7 @@ static func run(t) -> void:
 		t.check(bool(next0.get("ok", false)), "sample initial has next winning action")
 		t.eq(str(next0.get("vehicle_id", "")), "v0", "sample next winning action v0")
 		var solve_json: Dictionary = solve_result.to_solver_json(example)
-		t.eq(int(solve_json["solvedWithRulesVersion"]), 1, "solver json rules version")
+		t.eq(int(solve_json["solvedWithRulesVersion"]), 2, "solver json rules version")
 		t.eq(solve_json["winnable"], true, "solver json winnable")
 		t.eq(solve_json["solutionCount"], "1", "solver json solutionCount string")
 
