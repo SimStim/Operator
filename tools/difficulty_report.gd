@@ -23,7 +23,7 @@ func _initialize() -> void:
 	var types_res: Dictionary = VehicleTypes.load_file(TYPES_PATH)
 	var caps: Dictionary = types_res.get("capacities", {})
 	var lines: Array[String] = []
-	lines.append("# Milestone 4 — Level difficulty report")
+	lines.append("# Milestone 5 — Level difficulty report")
 	lines.append("")
 	lines.append("Active pack: `%s` (priority-selected); levels verified by exact solver (rulesVersion 2)." % catalog.pack_id)
 	lines.append("")

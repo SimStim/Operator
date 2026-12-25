@@ -1,0 +1,382 @@
+{
+  "schemaVersion": 2,
+  "rulesVersion": 2,
+  "id": "easy-08",
+  "title": "Easy 08 — Long Bus Fleet",
+  "tier": "easy",
+  "colors": [
+    "red",
+    "blue",
+    "green"
+  ],
+  "garage": {
+    "width": 1400,
+    "height": 950
+  },
+  "feed": {
+    "pattern": [
+      0,
+      1
+    ],
+    "queues": [
+      [
+        "red",
+        "red",
+        "green",
+        "red",
+        "green",
+        "red",
+        "blue",
+        "red",
+        "blue",
+        "red",
+        "red",
+        "blue",
+        "red",
+        "green",
+        "blue",
+        "green",
+        "red",
+        "red",
+        "blue",
+        "red",
+        "red",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "red",
+        "blue",
+        "red",
+        "red",
+        "red",
+        "red",
+        "green",
+        "red",
+        "green",
+        "green",
+        "green",
+        "green",
+        "red",
+        "green",
+        "red",
+        "red",
+        "green",
+        "blue",
+        "green",
+        "red",
+        "red",
+        "red",
+        "blue",
+        "blue",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "red",
+        "red",
+        "red",
+        "blue",
+        "green",
+        "green",
+        "red",
+        "green",
+        "blue",
+        "blue",
+        "red",
+        "red",
+        "red",
+        "green",
+        "red",
+        "green",
+        "green",
+        "green",
+        "blue",
+        "blue",
+        "green",
+        "green",
+        "red",
+        "blue",
+        "red",
+        "green",
+        "blue"
+      ],
+      [
+        "green",
+        "blue",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "blue",
+        "blue",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "green",
+        "red",
+        "blue",
+        "green",
+        "blue",
+        "red",
+        "red",
+        "red",
+        "red",
+        "blue",
+        "green",
+        "blue",
+        "green",
+        "red",
+        "blue",
+        "blue",
+        "green",
+        "blue",
+        "red",
+        "red",
+        "green",
+        "green",
+        "green",
+        "red",
+        "green",
+        "green",
+        "blue",
+        "blue",
+        "blue",
+        "red",
+        "red",
+        "red",
+        "green",
+        "red",
+        "red",
+        "green",
+        "blue",
+        "green",
+        "blue",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "red",
+        "green",
+        "blue",
+        "green",
+        "red",
+        "green",
+        "green",
+        "blue",
+        "green",
+        "green",
+        "green",
+        "red",
+        "red",
+        "green",
+        "blue",
+        "blue",
+        "red",
+        "blue",
+        "red",
+        "red",
+        "blue",
+        "green"
+      ]
+    ]
+  },
+  "waitingSlots": 6,
+  "parkingBays": 5,
+  "vehicles": [
+    {
+      "id": "v0",
+      "type": "long_bus",
+      "color": "red",
+      "capacity": 16,
+      "exitPaths": [
+        "v2",
+        "v3",
+        "v5",
+        "v6"
+      ],
+      "pose": {
+        "x": 1135,
+        "y": 350,
+        "angle": 172,
+        "length": 290,
+        "width": 100
+      }
+    },
+    {
+      "id": "v1",
+      "type": "long_bus",
+      "color": "red",
+      "capacity": 16,
+      "exitPaths": [
+        "v3",
+        "v4"
+      ],
+      "pose": {
+        "x": 774,
+        "y": 792,
+        "angle": 331,
+        "length": 290,
+        "width": 100
+      }
+    },
+    {
+      "id": "v2",
+      "type": "long_bus",
+      "color": "red",
+      "capacity": 16,
+      "exitPaths": [
+        "v7",
+        "v8"
+      ],
+      "pose": {
+        "x": 226,
+        "y": 352,
+        "angle": 78,
+        "length": 290,
+        "width": 100
+      }
+    },
+    {
+      "id": "v3",
+      "type": "long_bus",
+      "color": "red",
+      "capacity": 16,
+      "exitPaths": [
+        "v6"
+      ],
+      "pose": {
+        "x": 886,
+        "y": 515,
+        "angle": 247,
+        "length": 290,
+        "width": 100
+      }
+    },
+    {
+      "id": "v4",
+      "type": "long_bus",
+      "color": "blue",
+      "capacity": 16,
+      "exitPaths": [],
+      "pose": {
+        "x": 1280,
+        "y": 709,
+        "angle": 289,
+        "length": 290,
+        "width": 100
+      }
+    },
+    {
+      "id": "v5",
+      "type": "long_bus",
+      "color": "blue",
+      "capacity": 16,
+      "exitPaths": [],
+      "pose": {
+        "x": 529,
+        "y": 587,
+        "angle": 244,
+        "length": 290,
+        "width": 100
+      }
+    },
+    {
+      "id": "v6",
+      "type": "long_bus",
+      "color": "blue",
+      "capacity": 16,
+      "exitPaths": [],
+      "pose": {
+        "x": 681,
+        "y": 302,
+        "angle": 314,
+        "length": 290,
+        "width": 100
+      }
+    },
+    {
+      "id": "v7",
+      "type": "long_bus",
+      "color": "green",
+      "capacity": 16,
+      "exitPaths": [
+        "v8"
+      ],
+      "pose": {
+        "x": 270,
+        "y": 620,
+        "angle": 160,
+        "length": 290,
+        "width": 100
+      }
+    },
+    {
+      "id": "v8",
+      "type": "long_bus",
+      "color": "green",
+      "capacity": 16,
+      "exitPaths": [],
+      "pose": {
+        "x": 220,
+        "y": 785,
+        "angle": 186,
+        "length": 290,
+        "width": 100
+      }
+    },
+    {
+      "id": "v9",
+      "type": "long_bus",
+      "color": "green",
+      "capacity": 16,
+      "exitPaths": [
+        "v1",
+        "v8"
+      ],
+      "pose": {
+        "x": 1028,
+        "y": 882,
+        "angle": 183,
+        "length": 290,
+        "width": 100
+      }
+    }
+  ],
+  "contentHash": "0e2eec089408afc6974bf7ca66211434782902340432816b34e09f2932a8aa52",
+  "solver": {
+    "solvedWithRulesVersion": 2,
+    "winnable": true,
+    "witness": [
+      "v4",
+      "v5",
+      "v6",
+      "v3",
+      "v8",
+      "v1",
+      "v7",
+      "v2",
+      "v0",
+      "v9"
+    ],
+    "solutionCount": "1305",
+    "solutionCountCapped": false,
+    "metrics": {
+      "legalFirstMoves": 4,
+      "winningFirstMoves": 4,
+      "losingFirstMoves": 0,
+      "reachableStates": 506,
+      "winningStates": 323,
+      "losingStates": 183,
+      "decisionStates": 322,
+      "forcedStates": 161,
+      "trapStates": 153,
+      "autoFinishStates": 16,
+      "maxSolutionDepth": 10
+    }
+  }
+}

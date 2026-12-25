@@ -240,11 +240,20 @@ func record_win(level_id: String, score: int, rules_version: int, score_version:
 	if not assisted:
 		rec["solvedClean"] = true
 	rec["vaulted"] = false
-	rec["bestScore"] = _max_score(rec.get("bestScore", null), safe_score)
 	if assisted:
 		rec["bestHintedScore"] = _max_score(rec.get("bestHintedScore", null), safe_score)
 	else:
 		rec["bestCleanScore"] = _max_score(rec.get("bestCleanScore", null), safe_score)
+	# Clean scores always rank above hinted scores. Keep the separate clean and
+	# hinted bests, and let the headline best prefer any clean best.
+	var clean_best: Variant = rec.get("bestCleanScore", null)
+	var hinted_best: Variant = rec.get("bestHintedScore", null)
+	if clean_best != null:
+		rec["bestScore"] = int(clean_best)
+	elif hinted_best != null:
+		rec["bestScore"] = int(hinted_best)
+	else:
+		rec["bestScore"] = safe_score
 	rec["rulesVersion"] = rules_version
 	rec["scoreVersion"] = score_version
 	rec["updatedAt"] = _now_iso()

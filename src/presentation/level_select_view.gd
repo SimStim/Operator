@@ -9,11 +9,17 @@ const Palette = preload("res://src/themes/default_palette.gd")
 signal level_selected(level_id: String)
 signal vault_requested
 signal back_requested
+signal demo_requested
 
 var catalog: RefCounted = null
 var progression: RefCounted = null
 var vault_mode: bool = false
+var scroll_offset: float = 0.0
 var _entries: Array = []
+var _pointer_down: bool = false
+var _pointer_dragged: bool = false
+var _pointer_start: Vector2 = Vector2.ZERO
+var _pointer_scroll_start: float = 0.0
 
 
 func _ready() -> void:
@@ -36,6 +42,24 @@ func refresh_entries() -> void:
 			_entries = progression.vault_entries()
 		else:
 			_entries = progression.main_path_entries()
+	scroll_offset = clampf(scroll_offset, 0.0, max_scroll())
+	queue_redraw()
+
+
+func max_scroll() -> float:
+	var m: Dictionary = _metrics()
+	var rows: int = int(ceil(float(_entries.size()) / 3.0))
+	if rows <= 0:
+		return 0.0
+	var gap: float = float(m["gap"])
+	var content_h: float = float(rows) * float(m["card_h"]) + float(max(0, rows - 1)) * gap
+	var view_top: float = float(m["grid_y"])
+	var view_h: float = max(1.0, size.y - view_top - float(m["margin"]) * 0.4)
+	return max(0.0, content_h - view_h)
+
+
+func set_scroll_offset(value: float) -> void:
+	scroll_offset = clampf(value, 0.0, max_scroll())
 	queue_redraw()
 
 
@@ -84,6 +108,17 @@ func _header_vault_radius() -> float:
 	return float(m["hud_radius"]) * 1.25
 
 
+func _header_demo_center() -> Vector2:
+	var m: Dictionary = _metrics()
+	var r: float = float(m["hud_radius"])
+	return Vector2(float(m["w"]) - float(m["margin"]) - r * 4.2, float(m["top_bar"]) * 0.5)
+
+
+func _header_demo_radius() -> float:
+	var m: Dictionary = _metrics()
+	return float(m["hud_radius"])
+
+
 func card_rect_for_index(index: int) -> Rect2:
 	var m: Dictionary = _metrics()
 	var cols: int = 3
@@ -91,11 +126,15 @@ func card_rect_for_index(index: int) -> Rect2:
 	var col: int = index % cols
 	var row: int = index / cols
 	var x: float = float(m["grid_x"]) + float(col) * (float(m["card_w"]) + gap)
-	var y: float = float(m["grid_y"]) + float(row) * (float(m["card_h"]) + gap)
+	var y: float = float(m["grid_y"]) + float(row) * (float(m["card_h"]) + gap) - scroll_offset
 	return Rect2(x, y, float(m["card_w"]), float(m["card_h"]))
 
 
 func _card_index_at(pos: Vector2) -> int:
+	var m: Dictionary = _metrics()
+	var view_top: float = float(m["grid_y"]) - 2.0
+	if pos.y < view_top:
+		return -1
 	for i in range(_entries.size()):
 		if card_rect_for_index(i).has_point(pos):
 			return i
@@ -114,25 +153,75 @@ func button_at(pos: Vector2) -> String:
 		var vault_rect := Rect2(_header_vault_center() - Vector2(vr * 1.15, vr * 1.15), Vector2(vr * 1.15, vr * 1.15) * 2.0)
 		if vault_rect.has_point(pos):
 			return "vault"
+		var dr: float = _header_demo_radius()
+		var demo_rect := Rect2(_header_demo_center() - Vector2(dr * 1.15, dr * 1.15), Vector2(dr * 1.15, dr * 1.15) * 2.0)
+		if demo_rect.has_point(pos):
+			return "demo"
 	var idx: int = _card_index_at(pos)
 	if idx >= 0:
 		return "level:" + str(_entries[idx]["id"])
 	return ""
 
 
+func _begin_scroll_press(pos: Vector2) -> void:
+	_pointer_down = true
+	_pointer_dragged = false
+	_pointer_start = pos
+	_pointer_scroll_start = scroll_offset
+
+
+func _update_scroll_drag(pos: Vector2) -> void:
+	if not _pointer_down:
+		return
+	if absf(pos.y - _pointer_start.y) > 10.0:
+		_pointer_dragged = true
+	if _pointer_dragged and max_scroll() > 0.0:
+		set_scroll_offset(_pointer_scroll_start + (_pointer_start.y - pos.y))
+
+
+func _end_scroll_press(pos: Vector2) -> void:
+	if not _pointer_down:
+		return
+	var was_drag: bool = _pointer_dragged
+	_pointer_down = false
+	_pointer_dragged = false
+	if not was_drag:
+		_handle_pointer(pos)
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
-		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			_handle_pointer(mb.position)
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			set_scroll_offset(scroll_offset - float(_metrics()["card_h"]) * 0.85)
 			if is_inside_tree() and get_viewport() != null:
 				get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			set_scroll_offset(scroll_offset + float(_metrics()["card_h"]) * 0.85)
+			if is_inside_tree() and get_viewport() != null:
+				get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_begin_scroll_press(mb.position)
+			else:
+				_end_scroll_press(mb.position)
+			if is_inside_tree() and get_viewport() != null:
+				get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		if _pointer_down and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			_update_scroll_drag(mm.position)
 	elif event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event
 		if st.pressed:
-			_handle_pointer(st.position)
-			if is_inside_tree() and get_viewport() != null:
-				get_viewport().set_input_as_handled()
+			_begin_scroll_press(st.position)
+		else:
+			_end_scroll_press(st.position)
+		if is_inside_tree() and get_viewport() != null:
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		var sd: InputEventScreenDrag = event
+		_update_scroll_drag(sd.position)
 	elif event is InputEventKey:
 		var key: InputEventKey = event
 		if key.pressed and not key.echo and (key.keycode == KEY_ESCAPE or key.is_action_pressed("ui_cancel")):
@@ -151,6 +240,9 @@ func _handle_pointer(pos: Vector2) -> void:
 		if button_at(pos) == "vault":
 			vault_requested.emit()
 			return
+		if button_at(pos) == "demo":
+			demo_requested.emit()
+			return
 	var idx: int = _card_index_at(pos)
 	if idx < 0:
 		return
@@ -165,16 +257,39 @@ func _draw() -> void:
 	if size.x <= 0.0 or size.y <= 0.0:
 		return
 	var m: Dictionary = _metrics()
+	for i in range(_entries.size()):
+		var card_rect: Rect2 = card_rect_for_index(i)
+		if card_rect.end.y < float(m["grid_y"]) - 2.0 or card_rect.position.y > size.y + 2.0:
+			continue
+		_draw_card(i)
+	# Header drawn above scrolled cards.
+	var header_rect := Rect2(0.0, 0.0, size.x, float(m["grid_y"]) - float(m["gap"]) * 0.3)
+	draw_rect(header_rect, Palette.BACKGROUND, true)
 	if vault_mode:
 		_draw_header_button(_header_back_center(), float(m["hud_radius"]), "back", 1.0)
 		_draw_vault_emblem(Vector2(float(m["w"]) - float(m["margin"]) - float(m["hud_radius"]) * 1.35, float(m["top_bar"]) * 0.5), float(m["hud_radius"]) * 1.15, 1.0)
 	else:
+		_draw_demo_button(_header_demo_center(), _header_demo_radius())
 		var count: int = progression.vault_count() if progression != null else 0
 		_draw_vault_button(_header_vault_center(), _header_vault_radius(), count)
-	for i in range(_entries.size()):
-		_draw_card(i)
 	if _entries.is_empty():
 		_draw_empty_state()
+	_draw_scrollbar(m)
+
+
+func _draw_scrollbar(m: Dictionary) -> void:
+	var total: float = max_scroll()
+	if total <= 0.5:
+		return
+	var view_top: float = float(m["grid_y"])
+	var view_h: float = max(1.0, size.y - view_top - float(m["margin"]) * 0.4)
+	var rows: int = int(ceil(float(_entries.size()) / 3.0))
+	var content_h: float = float(rows) * float(m["card_h"]) + float(max(0, rows - 1)) * float(m["gap"])
+	var track := Rect2(size.x - 7.0, view_top, 3.0, view_h)
+	draw_rect(track, Color(Palette.BORDER, 0.45), true)
+	var thumb_h: float = max(30.0, view_h * view_h / max(view_h, content_h))
+	var thumb_y: float = view_top + (view_h - thumb_h) * (scroll_offset / total)
+	draw_rect(Rect2(size.x - 8.0, thumb_y, 5.0, thumb_h), Color(Palette.NEUTRAL_MID, 0.75), true)
 
 
 func _draw_header_button(center: Vector2, radius: float, icon_name: String, alpha: float) -> void:
@@ -193,6 +308,17 @@ func _draw_header_button(center: Vector2, radius: float, icon_name: String, alph
 			center + Vector2(-r * 0.72, 0.0),
 			center + Vector2(-r * 0.10, r * 0.62),
 		]), color, w, true)
+
+
+func _draw_demo_button(center: Vector2, radius: float) -> void:
+	var rect := Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
+	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95), Palette.BORDER, int(radius * 0.45), 2)
+	var r: float = radius * 0.46
+	draw_colored_polygon(PackedVector2Array([
+		center + Vector2(-r * 0.62, -r * 0.82),
+		center + Vector2(-r * 0.62, r * 0.82),
+		center + Vector2(r * 0.86, 0.0),
+	]), Palette.WHITE)
 
 
 func _draw_vault_button(center: Vector2, radius: float, count: int) -> void:

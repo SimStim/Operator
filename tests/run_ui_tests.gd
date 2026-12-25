@@ -142,19 +142,21 @@ func _assert_visual_sync(screen: Control, label: String) -> void:
 			t.check(vv.pivot_offset.distance_to(dims * 0.5) < 0.05, "%s: %s pivot center" % [label, v.id])
 			t.check(center_actual.distance_to(center_board) < 0.05, "%s: %s garage center" % [label, v.id])
 			t.check(abs(vv.rotation - deg_to_rad(float(data["angle"]))) < 0.001, "%s: %s rotation matches pose angle" % [label, v.id])
-			var unblocked = Core.is_unblocked(level, state, v.id)
-			t.eq(vv.unblocked, unblocked, "%s: %s unblocked highlight matches core" % [label, v.id])
+			# No persistent blocked/unblocked state marker or chevron in M5.
+			t.eq(vv.get("unblocked"), null, "%s: %s has no unblocked marker property" % [label, v.id])
+			t.check(not vv.has_method("_draw_chevron"), "%s: %s has no chevron drawing" % [label, v.id])
 		elif parked_by_idx.has(i):
 			var p = parked_by_idx[i]
 			t.eq(str(vs.get("location", "")), "parking", "%s: %s visual parking" % [label, v.id])
 			t.eq(int(vs.get("bay", -1)), p.bay, "%s: %s bay matches" % [label, v.id])
 			t.check(vv.visible, "%s: %s parked visible" % [label, v.id])
 			t.check(vv.get_parent() == screen._parking_layer, "%s: %s parked in parking layer" % [label, v.id])
-			var p_rect: Rect2 = screen.board_view.parking_vehicle_rect(p.bay, Vector2i(v.length, v.width))
-			t.check(vv.position.distance_to(p_rect.position) < 0.05, "%s: %s bay position" % [label, v.id])
-			t.check(vv.size.distance_to(p_rect.size) < 0.05, "%s: %s bay size" % [label, v.id])
-			t.check(abs(vv.rotation) < 0.001, "%s: %s parked aligned horizontally" % [label, v.id])
-			t.check(not vv.unblocked, "%s: %s parked not highlighted" % [label, v.id])
+			var p_vis: Dictionary = screen.board_view.parking_vehicle_visual(p.bay, Vector2i(v.length, v.width))
+			var p_center: Vector2 = screen._parking_layer.position + vv.position + vv.pivot_offset
+			t.check(p_center.distance_to(p_vis["center"]) < 0.05, "%s: %s bay center" % [label, v.id])
+			t.check(vv.size.distance_to(p_vis["size"]) < 0.05, "%s: %s bay size" % [label, v.id])
+			t.check(abs(vv.rotation - deg_to_rad(float(p_vis["angle"]))) < 0.001, "%s: %s parked on 45-degree platform" % [label, v.id])
+			t.check(not vv.hint_active, "%s: %s parked no hint highlight" % [label, v.id])
 		else:
 			t.eq(str(vs.get("location", "")), "departed", "%s: %s visual departed" % [label, v.id])
 			t.check(not vv.visible, "%s: %s departed hidden" % [label, v.id])
@@ -176,6 +178,9 @@ func _initialize() -> void:
 	await _test_level_select_and_progression()
 	await _test_vault_flow()
 	await _test_all_vaulted_select()
+	await _test_call_frank_and_scoring()
+	await _test_audio_and_coverage()
+	await _test_demo_mode()
 	await _test_randomized_taps()
 	if t.failures.is_empty():
 		print("All UI tests passed: %d checks, 0 failures" % t.checks)
@@ -310,7 +315,8 @@ func _test_legal_dispatch_timer_and_visuals() -> void:
 	t.check(screen.run_timer.is_running(), "timer running during play")
 	now[0] += 250
 	t.eq(screen.run_timer.elapsed_ms(), 250, "timer advances with clock")
-	t.check(screen._vehicle_views["v3"].unblocked, "v3 becomes highlighted unblocked after v0 clears the corridor")
+	t.check(Core.is_unblocked(level, screen.state, "v3"), "core still tracks v3 unblocked after v0 (not shown as marker)")
+	t.check(not screen._vehicle_views["v3"].hint_active, "unblocked bus has no persistent highlight marker")
 	_assert_visual_sync(screen, "after v0")
 
 	now[0] += 100
@@ -620,7 +626,7 @@ func _test_level_select_and_progression() -> void:
 	var select_view = app.current_view
 	t.check(select_view != null, "app starts on level select screen")
 	t.eq(select_view.vault_mode, false, "level select main mode")
-	t.eq(select_view.card_count(), 18, "level select shows 18 campaign cards")
+	t.eq(select_view.card_count(), 23, "level select shows 23 campaign cards")
 	t.eq(str(select_view.display_entry(0)["id"]), "tutorial-01", "first card is tutorial-01")
 	t.eq(str(select_view.display_entry(1)["id"]), "tutorial-02", "second card is tutorial-02")
 	t.check(app.progression.is_unlocked("tutorial-01"), "first level unlocked on select")
@@ -664,7 +670,7 @@ func _test_level_select_and_progression() -> void:
 	t.check(app.current_view != null and not (app.current_view is Control and app.current_view == screen2), "forfeit returns to level select")
 	t.eq(app.active_level_id, "", "active level cleared on select")
 	var select2 = app.current_view
-	t.eq(select2.card_count(), 18, "main path still shows all non-vaulted levels")
+	t.eq(select2.card_count(), 23, "main path still shows all non-vaulted levels")
 	t.check(app.progression.is_solved("tutorial-01"), "tutorial-01 remains solved after forfeit")
 	t.check(app.progression.is_unlocked("tutorial-02"), "tutorial-02 unlocked after win")
 	t.check(not app.progression.is_solved("tutorial-02"), "forfeited tutorial-02 not solved")
@@ -696,7 +702,7 @@ func _test_vault_flow() -> void:
 	t.check(not app.progression.is_solved("tutorial-01"), "vault does not solve level")
 	t.eq(app.progression.vault_count(), 1, "vault count 1")
 	var select2 = app.current_view
-	t.eq(select2.card_count(), 17, "main path hides vaulted level")
+	t.eq(select2.card_count(), 22, "main path hides vaulted level")
 	t.check(select2.button_at(select2._header_vault_center()) == "vault", "level select vault icon hit")
 	select2._handle_pointer(select2._header_vault_center())
 	await process_frame
@@ -723,7 +729,7 @@ func _test_vault_flow() -> void:
 	await process_frame
 	t.check(app.current_view != null and app.active_level_id == "", "win back returns to level select")
 	var select3 = app.current_view
-	t.eq(select3.card_count(), 18, "solved vaulted level back in main path")
+	t.eq(select3.card_count(), 23, "solved vaulted level back in main path")
 	# Vault from fail overlay on a doomed branch.
 	app._open_level("medium-03")
 	await process_frame
@@ -789,11 +795,190 @@ func _test_all_vaulted_select() -> void:
 	select_view._handle_pointer(select_view._header_vault_center())
 	await process_frame
 	t.eq(app.current_view.vault_mode, true, "all-vaulted opens Vault screen")
-	t.eq(app.current_view.card_count(), 18, "Vault screen lists all vaulted levels")
+	t.eq(app.current_view.card_count(), 23, "Vault screen lists all vaulted levels")
 	t.eq(app.current_view.button_at(app.current_view._header_back_center()), "back", "Vault back hit")
 	app.current_view._handle_pointer(app.current_view._header_back_center())
 	await process_frame
 	t.eq(app.current_view.vault_mode, false, "Vault back returns main select")
+	await _free_screen(app, true)
+	_cleanup_save_file(save_path)
+
+
+func _test_call_frank_and_scoring() -> void:
+	var now: Array = [0]
+	var clock := func() -> int: return int(now[0])
+	var save_path: String = "user://operator_ui_m5_frank_%d.json" % OS.get_process_id()
+	_cleanup_save_file(save_path)
+	var screen = await _spawn_screen(clock, true, save_path)
+	var level = screen.level
+	var initial = Core.initial_state(level)
+	t.eq(screen.overlay_view.button_at(screen.overlay_view._hud_frank_center()), "frank", "READY HUD Call Frank hit area")
+	t.check(screen.audio_service != null, "audio service attached to level screen")
+	# Call Frank on the initial READY state: proven winning move, no state/timer change.
+	var key_before: String = Core.canonical_key(level, screen.state)
+	var res1: Dictionary = screen.request_hint()
+	t.check(bool(res1.get("ok", false)), "Call Frank returns a winning move on initial winnable state")
+	var hinted_id: String = str(res1.get("vehicle_id", ""))
+	var proven: Dictionary = Solver.next_winning_action(level, initial)
+	t.eq(hinted_id, str(proven.get("vehicle_id", "")), "Frank highlights the exact solver winning bus")
+	t.eq(screen.hint_calls, 1, "successful Frank call increments hint count")
+	t.check(screen.current_run_assisted, "successful Frank call marks run assisted")
+	t.eq(Core.canonical_key(level, screen.state), key_before, "Frank call never mutates state")
+	t.check(not screen.run_timer.is_started(), "Frank call never starts timer")
+	t.check(screen.overlay_view.frank_visible, "angry Frank face/quip shown")
+	t.check(screen.overlay_view.frank_quip != "", "Frank returns a localized quip")
+	var first_quip: String = screen.overlay_view.frank_quip
+	t.check(screen._vehicle_views[hinted_id].hint_active, "exact garage bus highlighted")
+	var highlighted_count: int = 0
+	for vid in screen._vehicle_views.keys():
+		if screen._vehicle_views[vid].hint_active:
+			highlighted_count += 1
+	t.eq(highlighted_count, 1, "only one bus highlighted by Frank")
+	# Repeat call increments count, rotates quip, still no state/timer change.
+	var res2: Dictionary = screen.request_hint()
+	t.check(bool(res2.get("ok", false)), "repeat Frank call still returns winning move")
+	t.eq(screen.hint_calls, 2, "repeat Frank call increments hint count again")
+	t.check(str(res2.get("quip", "")) != first_quip, "Frank quips rotate")
+	t.eq(Core.canonical_key(level, screen.state), key_before, "repeat Frank call never mutates state")
+	t.check(not screen.run_timer.is_started(), "repeat Frank call never starts timer")
+	# Dispatching a move clears the highlight/quip, starts timer, and Frank does
+	# not pause a running timer.
+	await screen.request_dispatch(hinted_id)
+	t.check(not screen._vehicle_views[hinted_id].hint_active, "dispatch clears Frank highlight")
+	t.check(not screen.overlay_view.frank_visible, "dispatch hides Frank quip")
+	now[0] += 100
+	t.eq(screen.run_timer.elapsed_ms(), 100, "timer starts on legal dispatch")
+	if screen.mode == UI.READY:
+		var res3: Dictionary = screen.request_hint()
+		t.check(bool(res3.get("ok", false)), "Frank call works on later READY state")
+		t.eq(screen.hint_calls, 3, "later Frank call increments count")
+		now[0] += 50
+		t.check(screen.run_timer.is_running(), "Frank call does not pause hidden timer")
+		t.eq(screen.run_timer.elapsed_ms(), 150, "timer keeps advancing during Frank quip")
+		var next_vid: String = str(res3.get("vehicle_id", ""))
+		await screen.request_dispatch(next_vid)
+	# Finish the run via exact witness from the current state.
+	var rest: Array[String] = Solver.witness(level, screen.state)
+	for raw_vid in rest:
+		if screen.mode != UI.READY:
+			break
+		now[0] += 100
+		await screen.request_dispatch(str(raw_vid))
+	t.eq(screen.mode, UI.WON, "hinted run reaches win")
+	t.check(screen.score_breakdown.get("assisted", false), "win breakdown marks assisted")
+	t.eq(int(screen.score_breakdown.get("scoreVersion", 0)), 2, "win breakdown uses scoreVersion 2")
+	t.eq(int(screen.score_breakdown.get("baseScore", 0)), 2024, "ui-flow-level exact base score 2024")
+	var clean_score: int = int(screen.score_breakdown.get("cleanScore", 0))
+	var penalty: int = int(screen.score_breakdown.get("hintPenalty", 0))
+	t.eq(penalty, int(floor(float(clean_score * 10) / 100.0)), "hint penalty is 10% of clean score (floored)")
+	t.eq(int(screen.score_breakdown.get("finalScore", -1)), max(0, clean_score - 3 * penalty), "linear hint penalty final score")
+	t.check(int(screen.score_breakdown.get("finalScore", 0)) <= clean_score, "hinted score never exceeds clean score")
+	t.check(screen.current_run_assisted, "run remains assisted")
+	t.eq(bool(screen.level_record.get("solved", false)), true, "hinted win marks solved")
+	t.eq(bool(screen.level_record.get("solvedClean", false)), false, "hinted-only win not solvedClean")
+	t.check(screen.level_record.get("bestCleanScore") == null, "hinted-only win leaves clean best empty")
+	t.eq(int(screen.level_record.get("bestHintedScore", -1)), int(screen.score_breakdown.get("finalScore", 0)), "hinted best stored separately")
+	t.eq(int(screen.overlay_view.result_breakdown.get("finalScore", -1)), int(screen.score_breakdown.get("finalScore", -1)), "overlay receives score breakdown")
+	# Restart resets hint count; clean win stores clean best and ranks above hinted.
+	screen._restart_level()
+	await process_frame
+	t.eq(screen.hint_calls, 0, "restart resets hint count")
+	t.check(not screen.current_run_assisted, "restart resets assisted flag")
+	now[0] = 0
+	for vid2 in ["v0", "v1", "v2", "v4", "v5"]:
+		now[0] += 100
+		await screen.request_dispatch(vid2)
+	t.eq(screen.mode, UI.WON, "clean run reaches win")
+	t.check(not bool(screen.score_breakdown.get("assisted", true)), "clean run not assisted")
+	t.eq(int(screen.score_breakdown.get("hintCalls", -1)), 0, "clean run zero hint calls")
+	t.eq(int(screen.score_breakdown.get("finalScore", 0)), int(screen.score_breakdown.get("cleanScore", -1)), "clean final equals clean score")
+	t.check(int(screen.score_breakdown.get("cleanScore", 0)) > int(screen.level_record.get("bestHintedScore", 0)), "clean score ranks above hinted score")
+	t.eq(int(screen.level_record.get("bestScore", 0)), int(screen.score_breakdown.get("cleanScore", 0)), "headline best prefers clean score")
+	t.eq(bool(screen.level_record.get("solvedClean", false)), true, "clean win sets solvedClean")
+	# No-winning-move state: no highlight and no charge.
+	var bad: RefCounted = null
+	var st0 = Core.initial_state(level)
+	var r0 = Core.apply_action(level, st0, "v0")
+	var r1 = Core.apply_action(level, r0.state_after, "v3")
+	t.eq(r1.outcome, GameState.OUTCOME_DOOMED_LOSS, "fixture doomed branch for Frank no-charge test")
+	bad = r1.state_after
+	screen._restart_level()
+	await process_frame
+	screen.mode = UI.READY
+	screen._apply_state_to_view(bad)
+	screen.mode = UI.READY
+	screen.run_outcome = GameState.OUTCOME_ONGOING
+	screen.overlay_view.set_mode(UI.READY)
+	var charges_before: int = screen.hint_calls
+	var res_bad: Dictionary = screen.request_hint()
+	t.check(not bool(res_bad.get("ok", true)), "Frank returns no move on unwinnable state")
+	t.eq(screen.hint_calls, charges_before, "Frank charges no hint when no winning move exists")
+	t.check(not screen.current_run_assisted, "no-charge Frank call does not mark assisted")
+	var any_highlight: bool = false
+	for vid3 in screen._vehicle_views.keys():
+		if screen._vehicle_views[vid3].hint_active:
+			any_highlight = true
+	t.check(not any_highlight, "no-charge Frank call highlights no bus")
+	await _free_screen(screen, false)
+	_cleanup_save_file(save_path)
+
+
+func _test_audio_and_coverage() -> void:
+	var screen = await _spawn_screen(Callable(), true)
+	# CRT camera overlay/vehicle layer wiring and terminal lane.
+	t.check(screen._garage_fx != null and screen._garage_fx.get_parent() == screen.board_view, "CRT scanline overlay above garage viewport")
+	t.check(screen._garage_layer.clip_contents, "garage layer clipped to CRT viewport")
+	var screen_rect: Rect2 = screen.board_view.garage_screen_rect()
+	t.check(screen._garage_layer.position.distance_to(screen_rect.position) < 0.01, "garage layer aligned to CRT screen")
+	t.check(screen._garage_fx.size.distance_to(screen_rect.size) < 0.01, "CRT overlay sized to garage screen")
+	var lane: Rect2 = screen.board_view.parking_lane_rect()
+	t.check(lane.size.x > 100.0 and lane.size.y > 10.0, "terminal drive lane present")
+	# Audio cues fire on rejection and obey sound setting; settings toggle audio service.
+	await screen.request_dispatch("v3")
+	t.eq(screen.audio_service.last_cue, "blocked", "blocked feedback plays audio cue")
+	t.check(screen.audio_service.cues_played >= 1, "audio cue count increments")
+	var settings_c: Vector2 = screen.overlay_view._hud_settings_center()
+	screen._handle_pointer(settings_c)
+	t.eq(screen.mode, UI.SETTINGS, "settings opens for audio test")
+	screen._handle_pointer(screen.overlay_view._settings_sound_center())
+	t.check(not screen.audio_service.sound_enabled, "sound toggle disables audio cues")
+	t.eq(bool(screen.save_store.get_settings().get("sound", true)), false, "sound toggle saved")
+	screen._handle_pointer(screen.overlay_view._settings_music_center())
+	t.check(not screen.audio_service.music_enabled, "music toggle disables music")
+	t.eq(bool(screen.save_store.get_settings().get("music", true)), false, "music toggle saved")
+	screen._handle_pointer(screen.overlay_view._settings_close_center())
+	t.eq(screen.mode, UI.READY, "settings closes after audio test")
+	await _free_screen(screen)
+
+
+func _test_demo_mode() -> void:
+	var save_path: String = "user://operator_ui_m5_demo_%d.json" % OS.get_process_id()
+	_cleanup_save_file(save_path)
+	var app = await _spawn_app(save_path)
+	var select_view = app.current_view
+	t.eq(select_view.button_at(select_view._header_demo_center()), "demo", "level select demo button hit area")
+	select_view._handle_pointer(select_view._header_demo_center())
+	# AppRoot._show_demo is synchronous; catch the screen before deferred playback starts.
+	var screen = app.level_screen
+	t.check(screen != null and screen.demo_mode, "demo button opens solver demo mode")
+	t.check(screen.overlay_view.demo_mode, "demo overlay uses minimal exit HUD")
+	t.eq(app.active_level_id, "", "demo does not set active campaign level")
+	screen.instant_animations = true
+	screen.demo_loop = false
+	await process_frame
+	t.check(not screen.run_timer.is_started(), "demo does not start hidden run timer")
+	var frames: int = 0
+	while frames < 200 and screen.mode != UI.WON:
+		await process_frame
+		frames += 1
+	t.eq(screen.mode, UI.WON, "demo auto-plays witness to win")
+	t.check(frames < 200, "demo playback completes promptly")
+	t.check(not bool(app.save_store.get_level("tutorial-01").get("solved", false)), "demo writes no solved progress")
+	t.check(not FileAccess.file_exists(save_path) or app.save_store.get_level("tutorial-01").get("bestScore") == null, "demo writes no score")
+	t.eq(screen.overlay_view.button_at(screen.overlay_view._hud_settings_center()), "", "demo hides non-exit HUD actions")
+	screen._on_back_pressed()
+	await process_frame
+	t.check(app.active_level_id == "" and app.current_view != null and app.current_view != screen, "exit from demo returns to level select")
 	await _free_screen(app, true)
 	_cleanup_save_file(save_path)
 

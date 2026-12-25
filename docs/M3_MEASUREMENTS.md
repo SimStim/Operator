@@ -1,6 +1,6 @@
 # Milestone 3 — hardening, measurements and pipeline decisions
 
-Date: 2026-12-25. Engine: Godot 4.8-stable. Rules/format: `rulesVersion = 2`, `schemaVersion = 2` (frozen; gameplay rules unchanged from the Milestone 2 oriented-garage revision). Historical note: the two M3 levels measured here (`proto-example`, `prototype-01`) were removed from shipping in M4 finalization; measurements retained as the M3 record.
+Date: 2026-12-25. Engine: Godot 4.8-stable. Rules/format: `rulesVersion = 2`, `schemaVersion = 2` (frozen; gameplay rules unchanged from the Milestone 2 oriented-garage revision). Historical note: the two M3 levels measured here (`proto-example`, `prototype-01`) were removed from shipping in M4 finalization; measurements retained as the M3 record. M5 (2026-12-25) supersedes the two-row parking layout with the single-row 45° terminal, replaces placeholder scoring with `scoreVersion = 2` (`src/app/scoring.gd`), and expands the campaign to 23 levels (see [M5_MEASUREMENTS.md](M5_MEASUREMENTS.md)).
 
 ## 1. Save and settings
 

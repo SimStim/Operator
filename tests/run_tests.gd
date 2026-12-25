@@ -13,6 +13,7 @@ const TEST_SCRIPTS: Array = [
 	preload("res://tests/test_timer.gd"),
 	preload("res://tests/test_layout_generator.gd"),
 	preload("res://tests/test_save.gd"),
+	preload("res://tests/test_scoring.gd"),
 	preload("res://tests/test_calibration.gd"),
 	preload("res://tests/test_progression.gd"),
 	preload("res://tests/test_pipeline.gd"),

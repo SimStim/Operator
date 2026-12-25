@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 2,
+  "rulesVersion": 2,
+  "id": "easy-07",
+  "title": "Easy 07 — Coaster Fleet",
+  "tier": "easy",
+  "colors": [
+    "red",
+    "blue",
+    "green"
+  ],
+  "garage": {
+    "width": 1300,
+    "height": 900
+  },
+  "feed": {
+    "pattern": [
+      0,
+      1
+    ],
+    "queues": [
+      [
+        "red",
+        "red",
+        "green",
+        "blue",
+        "red",
+        "green",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "green",
+        "green",
+        "red",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "green",
+        "green",
+        "green",
+        "green",
+        "red",
+        "red",
+        "red",
+        "red",
+        "green",
+        "red",
+        "green",
+        "blue",
+        "green",
+        "red",
+        "red",
+        "red",
+        "blue",
+        "red",
+        "red",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "red",
+        "green",
+        "red",
+        "blue",
+        "green",
+        "red",
+        "green",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "green"
+      ],
+      [
+        "blue",
+        "green",
+        "red",
+        "green",
+        "red",
+        "red",
+        "green",
+        "blue",
+        "red",
+        "blue",
+        "green",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "red",
+        "green",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "green",
+        "green",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "green",
+        "green",
+        "green",
+        "blue",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "green",
+        "blue",
+        "blue",
+        "red",
+        "green",
+        "blue",
+        "green",
+        "red",
+        "green",
+        "red",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "red",
+        "red",
+        "green",
+        "green",
+        "red",
+        "blue",
+        "red",
+        "green",
+        "green"
+      ]
+    ]
+  },
+  "waitingSlots": 5,
+  "parkingBays": 5,
+  "vehicles": [
+    {
+      "id": "v0",
+      "type": "coaster",
+      "color": "red",
+      "capacity": 12,
+      "exitPaths": [
+        "v3",
+        "v9"
+      ],
+      "pose": {
+        "x": 1050,
+        "y": 565,
+        "angle": 222,
+        "length": 250,
+        "width": 95
+      }
+    },
+    {
+      "id": "v1",
+      "type": "coaster",
+      "color": "red",
+      "capacity": 12,
+      "exitPaths": [
+        "v6",
+        "v8"
+      ],
+      "pose": {
+        "x": 333,
+        "y": 674,
+        "angle": 273,
+        "length": 250,
+        "width": 95
+      }
+    },
+    {
+      "id": "v2",
+      "type": "coaster",
+      "color": "red",
+      "capacity": 12,
+      "exitPaths": [],
+      "pose": {
+        "x": 989,
+        "y": 206,
+        "angle": 232,
+        "length": 250,
+        "width": 95
+      }
+    },
+    {
+      "id": "v3",
+      "type": "coaster",
+      "color": "red",
+      "capacity": 12,
+      "exitPaths": [
+        "v9"
+      ],
+      "pose": {
+        "x": 672,
+        "y": 287,
+        "angle": 226,
+        "length": 250,
+        "width": 95
+      }
+    },
+    {
+      "id": "v4",
+      "type": "coaster",
+      "color": "blue",
+      "capacity": 12,
+      "exitPaths": [],
+      "pose": {
+        "x": 801,
+        "y": 767,
+        "angle": 168,
+        "length": 250,
+        "width": 95
+      }
+    },
+    {
+      "id": "v5",
+      "type": "coaster",
+      "color": "blue",
+      "capacity": 12,
+      "exitPaths": [
+        "v4",
+        "v7"
+      ],
+      "pose": {
+        "x": 516,
+        "y": 375,
+        "angle": 51,
+        "length": 250,
+        "width": 95
+      }
+    },
+    {
+      "id": "v6",
+      "type": "coaster",
+      "color": "blue",
+      "capacity": 12,
+      "exitPaths": [
+        "v8"
+      ],
+      "pose": {
+        "x": 416,
+        "y": 454,
+        "angle": 226,
+        "length": 250,
+        "width": 95
+      }
+    },
+    {
+      "id": "v7",
+      "type": "coaster",
+      "color": "green",
+      "capacity": 12,
+      "exitPaths": [
+        "v1"
+      ],
+      "pose": {
+        "x": 563,
+        "y": 659,
+        "angle": 146,
+        "length": 250,
+        "width": 95
+      }
+    },
+    {
+      "id": "v8",
+      "type": "coaster",
+      "color": "green",
+      "capacity": 12,
+      "exitPaths": [],
+      "pose": {
+        "x": 209,
+        "y": 106,
+        "angle": 200,
+        "length": 250,
+        "width": 95
+      }
+    },
+    {
+      "id": "v9",
+      "type": "coaster",
+      "color": "green",
+      "capacity": 12,
+      "exitPaths": [],
+      "pose": {
+        "x": 698,
+        "y": 159,
+        "angle": 219,
+        "length": 250,
+        "width": 95
+      }
+    }
+  ],
+  "contentHash": "bd499635295d6def61d3980915e8e3259659a30989679ff7dc7f6f976237ba8f",
+  "solver": {
+    "solvedWithRulesVersion": 2,
+    "winnable": true,
+    "witness": [
+      "v2",
+      "v4",
+      "v8",
+      "v6",
+      "v1",
+      "v7",
+      "v5",
+      "v9",
+      "v3",
+      "v0"
+    ],
+    "solutionCount": "3460",
+    "solutionCountCapped": false,
+    "metrics": {
+      "legalFirstMoves": 4,
+      "winningFirstMoves": 4,
+      "losingFirstMoves": 0,
+      "reachableStates": 476,
+      "winningStates": 375,
+      "losingStates": 101,
+      "decisionStates": 374,
+      "forcedStates": 138,
+      "trapStates": 71,
+      "autoFinishStates": 67,
+      "maxSolutionDepth": 10
+    }
+  }
+}

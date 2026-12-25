@@ -1,6 +1,7 @@
 extends Control
-## Grey-box board renderer: queues, waiting row, parking bays and the separate
-## garage camera viewport. Rendering-only; never computes rules.
+## Board renderer (Milestone 5): queues, waiting row, angled single-row bus
+## terminal with drive lane and the separate CRT-camera-feed garage viewport.
+## Rendering-only; never computes rules.
 
 const Palette = preload("res://src/themes/default_palette.gd")
 const TokenArt = preload("res://src/presentation/token_art.gd")
@@ -53,6 +54,11 @@ func garage_view_metrics() -> Dictionary:
 	return BoardLayout.garage_view_metrics(size, int(level.garage_width), int(level.garage_height))
 
 
+func garage_screen_rect() -> Rect2:
+	var m: Dictionary = layout_metrics()
+	return BoardLayout.garage_screen_rect(m["garage_rect"] as Rect2)
+
+
 func garage_design_scale() -> float:
 	return float(garage_view_metrics().get("scale", 1.0))
 
@@ -76,8 +82,32 @@ func parking_bay_rect(bay: int) -> Rect2:
 	return BoardLayout.parking_bay_rect(parking_rect, p, float(m["gap"]), bay)
 
 
+func parking_vehicle_visual(bay: int, footprint: Vector2i) -> Dictionary:
+	var m: Dictionary = layout_metrics()
+	var parking_rect: Rect2 = m["parking_rect"]
+	var p: int = max(1, level.parking_bays if level != null else 1)
+	return BoardLayout.parking_vehicle_visual(parking_rect, p, float(m["gap"]), bay, footprint)
+
+
 func parking_vehicle_rect(bay: int, footprint: Vector2i) -> Rect2:
-	return BoardLayout.parking_vehicle_rect(parking_bay_rect(bay), footprint)
+	var m: Dictionary = layout_metrics()
+	var parking_rect: Rect2 = m["parking_rect"]
+	var p: int = max(1, level.parking_bays if level != null else 1)
+	return BoardLayout.parking_vehicle_rect(parking_rect, p, float(m["gap"]), bay, footprint)
+
+
+func parking_lane_rect() -> Rect2:
+	var m: Dictionary = layout_metrics()
+	var parking_rect: Rect2 = m["parking_rect"]
+	var p: int = max(1, level.parking_bays if level != null else 1)
+	return BoardLayout.parking_lane_rect(parking_rect, p, float(m["gap"]))
+
+
+func parking_lane_center_y() -> float:
+	var m: Dictionary = layout_metrics()
+	var parking_rect: Rect2 = m["parking_rect"]
+	var p: int = max(1, level.parking_bays if level != null else 1)
+	return BoardLayout.parking_lane_center_y(parking_rect, p, float(m["gap"]))
 
 
 func waiting_slot_rect(slot: int) -> Rect2:
@@ -110,8 +140,7 @@ func _draw() -> void:
 
 	_draw_box(queue_rect, Palette.PANEL, Palette.BORDER, 14, 2)
 	_draw_box(waiting_rect, Palette.PANEL, Palette.BORDER, 14, 2)
-	_draw_box(parking_rect, Palette.PANEL, Palette.BORDER, 14, 2)
-	_draw_box(garage_rect, Palette.PANEL, Palette.BORDER, 14, 2)
+	_draw_terminal_panel(parking_rect)
 
 	_draw_queues(queue_rect)
 	_draw_waiting_row(waiting_rect)
@@ -170,45 +199,105 @@ func _draw_waiting_row(_waiting_rect: Rect2) -> void:
 			TokenArt.draw_tourist(self, adjusted2["center"], float(adjusted2["size"]), waiting_visual[i])
 
 
+func _draw_terminal_panel(parking_rect: Rect2) -> void:
+	_draw_box(parking_rect, Color("#1a222b"), Palette.BORDER, 14, 2)
+	# Drive lane below the platforms (buses enter from right, exit left).
+	var lane: Rect2 = parking_lane_rect()
+	lane.position += parking_shake_offset
+	_draw_box(lane.grow(-1.0), Color("#121920"), Color(Palette.BORDER, 0.65), 8, 1)
+	# Subtle dashed lane markings.
+	var dash_w: float = clampf(lane.size.x * 0.035, 10.0, 22.0)
+	var dash_y: float = lane.get_center().y - 1.0
+	var x: float = lane.position.x + 16.0
+	while x + dash_w < lane.end.x - 16.0:
+		draw_rect(Rect2(x, dash_y, dash_w, 2.0), Color(Palette.NEUTRAL_MID, 0.24), true)
+		x += dash_w * 2.2
+	# Small painted lane direction markers (pointing left, toward the exit).
+	var mark_y: float = lane.get_center().y
+	for i in range(2):
+		var mx: float = lane.position.x + lane.size.x * (0.16 + 0.11 * float(i))
+		var s: float = clampf(lane.size.y * 0.16, 3.5, 7.0)
+		draw_polyline(PackedVector2Array([
+			Vector2(mx + s, mark_y - s),
+			Vector2(mx - s * 0.6, mark_y),
+			Vector2(mx + s, mark_y + s),
+		]), Color(Palette.NEUTRAL_MID, 0.25), max(1.5, s * 0.35), true)
+
+
 func _draw_parking(parking_rect: Rect2) -> void:
 	var p: int = level.parking_bays
 	var shake: Vector2 = parking_shake_offset
+	var m: Dictionary = layout_metrics()
+	var gap: float = float(m["gap"])
+	# Keep platform markings above the drive lane and inside the terminal.
+	var lane: Rect2 = parking_lane_rect()
+	var clip_top: Rect2 = Rect2(parking_rect.position, Vector2(parking_rect.size.x, max(1.0, lane.position.y - parking_rect.position.y)))
+	var clip_poly: PackedVector2Array = PackedVector2Array([
+		clip_top.position,
+		Vector2(clip_top.end.x, clip_top.position.y),
+		clip_top.end,
+		Vector2(clip_top.position.x, clip_top.end.y),
+	])
 	for bay in range(p):
-		var bay_rect: Rect2 = parking_bay_rect(bay)
-		var rect: Rect2 = Rect2(bay_rect.position + shake, bay_rect.size)
+		var raw_pts: PackedVector2Array = BoardLayout.parking_platform_polygon(parking_rect, p, gap, bay, 2.0)
+		for i in range(raw_pts.size()):
+			raw_pts[i] += shake
+		var pieces: Array = Geometry2D.intersect_polygons(raw_pts, clip_poly)
+		var poly: PackedVector2Array = raw_pts
+		if not pieces.is_empty():
+			var best: PackedVector2Array = pieces[0]
+			for piece in pieces:
+				if (piece as PackedVector2Array).size() > best.size():
+					best = piece
+			poly = best
+		if poly.size() < 3:
+			continue
 		var fill: Color = Color("#222b35")
 		var border: Color = Palette.BORDER
 		if parking_warning > 0.0:
-			border = Palette.WHITE.lerp(Color("#ffcb66"), clampf(parking_warning, 0.0, 1.0))
-			fill = fill.lerp(Color("#4a3a20"), clampf(parking_warning, 0.0, 1.0) * 0.6)
-		_draw_box(rect.grow(-2.0), fill, border, 12, 2)
-		var notch_w: float = rect.size.x * 0.26
-		draw_rect(
-			Rect2(rect.get_center().x - notch_w * 0.5, rect.position.y + 8.0, notch_w, 4.0),
-			Color(Palette.NEUTRAL_MID, 0.35),
-			true
-		)
+			var wt: float = clampf(parking_warning, 0.0, 1.0)
+			border = Palette.WHITE.lerp(Color("#ffcb66"), wt)
+			fill = fill.lerp(Color("#4a3a20"), wt * 0.6)
+		draw_colored_polygon(poly, fill)
+		var outline: PackedVector2Array = poly.duplicate()
+		outline.append(poly[0])
+		draw_polyline(outline, border, 2.0, true)
+		# Front stop bar near the nose (NW) edge of the platform.
+		var center: Vector2 = BoardLayout.parking_platform_center(parking_rect, p, gap, bay) + shake
+		var ang: float = deg_to_rad(BoardLayout.TERMINAL_HEADING_DEG)
+		var fwd := Vector2(cos(ang), sin(ang))
+		var side := Vector2(-sin(ang), cos(ang))
+		var slot: Vector2 = BoardLayout.parking_platform_slot_size(parking_rect, p, gap, bay)
+		var nose: Vector2 = center + fwd * (slot.x * 0.5 - max(4.0, slot.x * 0.045))
+		if clip_top.has_point(nose):
+			draw_line(nose - side * slot.y * 0.35, nose + side * slot.y * 0.35, Color(Palette.NEUTRAL_MID, 0.55), 2.0, true)
 	if parking_warning > 0.0:
 		_draw_box(parking_rect, Color.TRANSPARENT, Color(Palette.WHITE, 0.4 + 0.5 * clampf(parking_warning, 0.0, 1.0)), 14, 3)
 
 
 func _draw_garage(garage_rect: Rect2) -> void:
-	# Separate garage camera feed viewport: no grid, just a dark frame with
-	# corner brackets and a subtle vignette.
-	var inner := garage_rect.grow(-6.0)
-	draw_rect(inner, Color("#10161c"), true)
-	var corner: float = clampf(min(inner.size.x, inner.size.y) * 0.08, 12.0, 28.0)
-	var w: float = 3.0
-	var c: Color = Color(Palette.NEUTRAL_MID, 0.55)
-	# Top-left, top-right, bottom-left, bottom-right brackets.
-	draw_line(inner.position + Vector2(0, corner), inner.position, c, w)
-	draw_line(inner.position, inner.position + Vector2(corner, 0), c, w)
-	draw_line(Vector2(inner.end.x - corner, inner.position.y), Vector2(inner.end.x, inner.position.y), c, w)
-	draw_line(Vector2(inner.end.x, inner.position.y), Vector2(inner.end.x, inner.position.y + corner), c, w)
-	draw_line(Vector2(inner.position.x, inner.end.y - corner), Vector2(inner.position.x, inner.end.y), c, w)
-	draw_line(Vector2(inner.position.x, inner.end.y), Vector2(inner.position.x + corner, inner.end.y), c, w)
-	draw_line(Vector2(inner.end.x - corner, inner.end.y), inner.end, c, w)
-	draw_line(Vector2(inner.end.x, inner.end.y - corner), inner.end, c, w)
+	# CRT camera-feed viewport: rounded plastic bezel, dark screen, glass sheen
+	# (scanlines/vignette are drawn by GarageFxView above the vehicles).
+	_draw_box(garage_rect, Color("#0b0f13"), Color("#2b3540"), 22, 4)
+	var screen: Rect2 = BoardLayout.garage_screen_rect(garage_rect)
+	_draw_box(screen.grow(2.0), Color("#05080a"), Color("#1a232c"), 16, 2)
+	draw_rect(screen, Color("#0f171d"), true)
+	# CRT rounded-screen corner masks.
+	var corner_r: float = min(screen.size.x, screen.size.y) * 0.07
+	for cy in [screen.position.y, screen.end.y]:
+		for cx in [screen.position.x, screen.end.x]:
+			var sx: float = 1.0 if cx == screen.position.x else -1.0
+			var sy: float = 1.0 if cy == screen.position.y else -1.0
+			draw_rect(Rect2(min(cx, cx + sx * corner_r), min(cy, cy + sy * corner_r), corner_r, corner_r), Color("#0b0f13"), true)
+	# Power LED on the lower bezel.
+	var led_c := Vector2(garage_rect.end.x - 16.0, garage_rect.end.y - 3.5)
+	draw_circle(led_c, 2.2, Color("#e2645f"))
+	draw_circle(led_c, 1.1, Color("#ffb0a8"))
+	# Decorative ventilation notches on the top bezel.
+	var notch_y: float = garage_rect.position.y + 3.0
+	for i in range(5):
+		var nx: float = garage_rect.position.x + garage_rect.size.x * 0.5 - 28.0 + float(i) * 14.0
+		draw_line(Vector2(nx, notch_y), Vector2(nx + 7.0, notch_y), Color(Palette.NEUTRAL_MID, 0.35), 1.5, true)
 
 
 func _apply_vault_suction(base_center: Vector2, token_index: int, base_size: float) -> Dictionary:

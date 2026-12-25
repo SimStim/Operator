@@ -3,7 +3,7 @@
   "levels": [
     {
       "id": "tutorial-01",
-      "title": "Tutorial 01 \u2014 Scattered Start",
+      "title": "Tutorial 01 — Scattered Start",
       "tier": "tutorial",
       "colors": [
         "red",
@@ -76,7 +76,7 @@
     },
     {
       "id": "tutorial-02",
-      "title": "Tutorial 02 \u2014 Cross Blockers",
+      "title": "Tutorial 02 — Cross Blockers",
       "tier": "tutorial",
       "colors": [
         "red",
@@ -151,7 +151,7 @@
     },
     {
       "id": "tutorial-03",
-      "title": "Tutorial 03 \u2014 Busy Queue",
+      "title": "Tutorial 03 — Busy Queue",
       "tier": "tutorial",
       "colors": [
         "red",
@@ -230,7 +230,7 @@
     },
     {
       "id": "easy-01",
-      "title": "Easy 01 \u2014 Scattered Ten",
+      "title": "Easy 01 — Scattered Ten",
       "tier": "easy",
       "colors": [
         "red",
@@ -316,7 +316,7 @@
     },
     {
       "id": "easy-02",
-      "title": "Easy 02 \u2014 Three Queues",
+      "title": "Easy 02 — Three Queues",
       "tier": "easy",
       "colors": [
         "red",
@@ -403,7 +403,7 @@
     },
     {
       "id": "easy-03",
-      "title": "Easy 03 \u2014 Eleven Buses",
+      "title": "Easy 03 — Eleven Buses",
       "tier": "easy",
       "colors": [
         "red",
@@ -493,7 +493,7 @@
     },
     {
       "id": "easy-04",
-      "title": "Easy 04 \u2014 Burst Feed",
+      "title": "Easy 04 — Burst Feed",
       "tier": "easy",
       "colors": [
         "red",
@@ -581,7 +581,7 @@
     },
     {
       "id": "easy-05",
-      "title": "Easy 05 \u2014 Twelve Buses",
+      "title": "Easy 05 — Twelve Buses",
       "tier": "easy",
       "colors": [
         "red",
@@ -676,7 +676,7 @@
     },
     {
       "id": "medium-01",
-      "title": "Medium 01 \u2014 Scattered Eighteen",
+      "title": "Medium 01 — Scattered Eighteen",
       "tier": "medium",
       "colors": [
         "red",
@@ -798,7 +798,7 @@
     },
     {
       "id": "medium-02",
-      "title": "Medium 02 \u2014 Shuffled Eighteen",
+      "title": "Medium 02 — Shuffled Eighteen",
       "tier": "medium",
       "colors": [
         "red",
@@ -919,7 +919,7 @@
     },
     {
       "id": "medium-03",
-      "title": "Medium 03 \u2014 Deep Eighteen",
+      "title": "Medium 03 — Deep Eighteen",
       "tier": "medium",
       "colors": [
         "red",
@@ -1042,7 +1042,7 @@
     },
     {
       "id": "medium-04",
-      "title": "Medium 04 \u2014 Block Burst Eighteen",
+      "title": "Medium 04 — Block Burst Eighteen",
       "tier": "medium",
       "colors": [
         "red",
@@ -1165,7 +1165,7 @@
     },
     {
       "id": "medium-05",
-      "title": "Medium 05 \u2014 Sixteen Buses",
+      "title": "Medium 05 — Sixteen Buses",
       "tier": "medium",
       "colors": [
         "red",
@@ -1278,7 +1278,7 @@
     },
     {
       "id": "hard-01",
-      "title": "Hard 01 \u2014 Trap Maze",
+      "title": "Hard 01 — Trap Maze",
       "tier": "hard",
       "colors": [
         "red",
@@ -1400,7 +1400,7 @@
     },
     {
       "id": "hard-02",
-      "title": "Hard 02 \u2014 Forced Forest",
+      "title": "Hard 02 — Forced Forest",
       "tier": "hard",
       "colors": [
         "red",
@@ -1522,7 +1522,7 @@
     },
     {
       "id": "hard-03",
-      "title": "Hard 03 \u2014 Deep Scatter",
+      "title": "Hard 03 — Deep Scatter",
       "tier": "hard",
       "colors": [
         "red",
@@ -1643,7 +1643,7 @@
     },
     {
       "id": "hard-04",
-      "title": "Hard 04 \u2014 Sixteen Tangle",
+      "title": "Hard 04 — Sixteen Tangle",
       "tier": "hard",
       "colors": [
         "red",
@@ -1756,7 +1756,7 @@
     },
     {
       "id": "hard-05",
-      "title": "Hard 05 \u2014 Sixteen Snare",
+      "title": "Hard 05 — Sixteen Snare",
       "tier": "hard",
       "colors": [
         "red",
@@ -1865,6 +1865,436 @@
         "maxWinningFirstMoves": 4,
         "minSolutions": 1000,
         "maxSolutions": 150000
+      }
+    },
+    {
+      "id": "easy-06",
+      "title": "Easy 06 — Minibus Fleet",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "minibus",
+          "color": "red"
+        },
+        {
+          "type": "minibus",
+          "color": "red"
+        },
+        {
+          "type": "minibus",
+          "color": "red"
+        },
+        {
+          "type": "minibus",
+          "color": "red"
+        },
+        {
+          "type": "minibus",
+          "color": "blue"
+        },
+        {
+          "type": "minibus",
+          "color": "blue"
+        },
+        {
+          "type": "minibus",
+          "color": "blue"
+        },
+        {
+          "type": "minibus",
+          "color": "green"
+        },
+        {
+          "type": "minibus",
+          "color": "green"
+        },
+        {
+          "type": "minibus",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 5,
+      "parkingBays": 5,
+      "garage": {
+        "width": 1200,
+        "height": 850
+      },
+      "layout": {
+        "max_attempts": 50,
+        "placement_attempts": 300
+      },
+      "seed": 401,
+      "max_seeds": 25,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 7,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 3000,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 10,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 5000
+      }
+    },
+    {
+      "id": "easy-07",
+      "title": "Easy 07 — Coaster Fleet",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "coaster",
+          "color": "red"
+        },
+        {
+          "type": "coaster",
+          "color": "red"
+        },
+        {
+          "type": "coaster",
+          "color": "red"
+        },
+        {
+          "type": "coaster",
+          "color": "red"
+        },
+        {
+          "type": "coaster",
+          "color": "blue"
+        },
+        {
+          "type": "coaster",
+          "color": "blue"
+        },
+        {
+          "type": "coaster",
+          "color": "blue"
+        },
+        {
+          "type": "coaster",
+          "color": "green"
+        },
+        {
+          "type": "coaster",
+          "color": "green"
+        },
+        {
+          "type": "coaster",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 5,
+      "parkingBays": 5,
+      "garage": {
+        "width": 1300,
+        "height": 900
+      },
+      "layout": {
+        "max_attempts": 50,
+        "placement_attempts": 300
+      },
+      "seed": 402,
+      "max_seeds": 25,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 7,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 3000,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 10,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 5000
+      }
+    },
+    {
+      "id": "easy-08",
+      "title": "Easy 08 — Long Bus Fleet",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "long_bus",
+          "color": "red"
+        },
+        {
+          "type": "long_bus",
+          "color": "red"
+        },
+        {
+          "type": "long_bus",
+          "color": "red"
+        },
+        {
+          "type": "long_bus",
+          "color": "red"
+        },
+        {
+          "type": "long_bus",
+          "color": "blue"
+        },
+        {
+          "type": "long_bus",
+          "color": "blue"
+        },
+        {
+          "type": "long_bus",
+          "color": "blue"
+        },
+        {
+          "type": "long_bus",
+          "color": "green"
+        },
+        {
+          "type": "long_bus",
+          "color": "green"
+        },
+        {
+          "type": "long_bus",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 5,
+      "garage": {
+        "width": 1400,
+        "height": 950
+      },
+      "layout": {
+        "max_attempts": 50,
+        "placement_attempts": 300
+      },
+      "seed": 403,
+      "max_seeds": 25,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 7,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 3000,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 10,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 5000
+      }
+    },
+    {
+      "id": "easy-09",
+      "title": "Easy 09 — Double Decker Fleet",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "double_decker",
+          "color": "red"
+        },
+        {
+          "type": "double_decker",
+          "color": "red"
+        },
+        {
+          "type": "double_decker",
+          "color": "red"
+        },
+        {
+          "type": "double_decker",
+          "color": "red"
+        },
+        {
+          "type": "double_decker",
+          "color": "blue"
+        },
+        {
+          "type": "double_decker",
+          "color": "blue"
+        },
+        {
+          "type": "double_decker",
+          "color": "blue"
+        },
+        {
+          "type": "double_decker",
+          "color": "green"
+        },
+        {
+          "type": "double_decker",
+          "color": "green"
+        },
+        {
+          "type": "double_decker",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 5,
+      "garage": {
+        "width": 1500,
+        "height": 1000
+      },
+      "layout": {
+        "max_attempts": 50,
+        "placement_attempts": 300
+      },
+      "seed": 404,
+      "max_seeds": 25,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 7,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 3000,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 10,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 5000
+      }
+    },
+    {
+      "id": "easy-10",
+      "title": "Easy 10 — Wide Terminal",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "minibus",
+          "color": "red"
+        },
+        {
+          "type": "coaster",
+          "color": "red"
+        },
+        {
+          "type": "long_bus",
+          "color": "red"
+        },
+        {
+          "type": "minibus",
+          "color": "blue"
+        },
+        {
+          "type": "coaster",
+          "color": "blue"
+        },
+        {
+          "type": "long_bus",
+          "color": "blue"
+        },
+        {
+          "type": "minibus",
+          "color": "green"
+        },
+        {
+          "type": "coaster",
+          "color": "green"
+        },
+        {
+          "type": "long_bus",
+          "color": "green"
+        },
+        {
+          "type": "minibus",
+          "color": "red"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 6,
+      "garage": {
+        "width": 1300,
+        "height": 900
+      },
+      "layout": {
+        "max_attempts": 50,
+        "placement_attempts": 300
+      },
+      "seed": 501,
+      "max_seeds": 25,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 7,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 3000,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 10,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 5000
       }
     }
   ]

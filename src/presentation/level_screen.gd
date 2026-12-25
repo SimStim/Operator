@@ -8,12 +8,16 @@ const LevelDef = preload("res://src/core/level_def.gd")
 const VehicleTypes = preload("res://src/core/vehicle_types.gd")
 const GameState = preload("res://src/core/game_state.gd")
 const Core = preload("res://src/core/core.gd")
+const Solver = preload("res://src/core/solver.gd")
 const RunTimer = preload("res://src/app/run_timer.gd")
-const ScorePlaceholder = preload("res://src/app/score_placeholder.gd")
+const Scoring = preload("res://src/app/scoring.gd")
+const FrankQuips = preload("res://src/app/frank_quips.gd")
+const AudioService = preload("res://src/app/audio_service.gd")
 const SaveStore = preload("res://src/app/save_store.gd")
 const BoardView = preload("res://src/presentation/board_view.gd")
 const VehicleView = preload("res://src/presentation/vehicle_view.gd")
 const OverlayView = preload("res://src/presentation/overlay_view.gd")
+const GarageFxView = preload("res://src/presentation/garage_fx.gd")
 const TouristToken = preload("res://src/presentation/tourist_token.gd")
 const Palette = preload("res://src/themes/default_palette.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
@@ -35,6 +39,9 @@ var instant_animations: bool = false
 var animation_speed_scale: float = 1.0
 var timer_clock: Callable = Callable()
 var last_feedback_kind: String = ""
+var demo_mode: bool = false
+var demo_loop: bool = true
+var _demo_internal_call: bool = false
 
 var save_store_override: RefCounted = null
 var save_store: RefCounted = null
@@ -43,6 +50,12 @@ var best_score: int = 0
 var current_run_assisted: bool = false
 var next_level_id: String = ""
 var vault_available: bool = true
+var hint_calls: int = 0
+var hint_vehicle_id: String = ""
+var last_frank_call: Dictionary = {}
+var score_breakdown: Dictionary = {}
+var _frank_quips: RefCounted = null
+var _frank_serial: int = 0
 var _pre_settings_mode: String = ""
 var _settings_timer_was_running: bool = false
 var perf_probe_enabled: bool = false
@@ -61,7 +74,9 @@ var placeholder_score: int = 0
 
 var board_view: Control = null
 var overlay_view: Control = null
+var audio_service: Node = null
 var _garage_layer: Control = null
+var _garage_fx: Control = null
 var _parking_layer: Control = null
 var _vehicle_views: Dictionary = {}
 var _visual_vehicle_state: Dictionary = {}
@@ -88,8 +103,13 @@ func _ready() -> void:
 	else:
 		save_store = SaveStore.new(save_path)
 		save_store.load_save()
+	_frank_quips = FrankQuips.new()
+	audio_service = AudioService.new()
+	add_child(audio_service)
 	_load_level()
 	resized.connect(_on_resized)
+	if demo_mode:
+		call_deferred("_start_demo_playback")
 	if perf_probe_enabled:
 		set_process(true)
 		print("OPERATOR_PERF ready_ms=%d viewport=%dx%d godot=%s" % [
@@ -138,6 +158,8 @@ func _load_level() -> void:
 	_garage_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_garage_layer.clip_contents = true
 	board_view.add_child(_garage_layer)
+	_garage_fx = GarageFxView.new()
+	board_view.add_child(_garage_fx)
 	_parking_layer = Control.new()
 	_parking_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board_view.add_child(_parking_layer)
@@ -158,17 +180,26 @@ func _load_level() -> void:
 	if save_store != null:
 		var saved_settings: Dictionary = save_store.get_settings()
 		overlay_view.set_settings(bool(saved_settings.get("sound", true)), bool(saved_settings.get("music", true)))
+		if audio_service != null:
+			audio_service.configure(bool(saved_settings.get("sound", true)), bool(saved_settings.get("music", true)))
 	_refresh_level_record()
-	overlay_view.set_next_available(next_level_id != "")
+	overlay_view.demo_mode = demo_mode
+	overlay_view.set_next_available(next_level_id != "" and not demo_mode)
+	if demo_mode:
+		overlay_view.set_vault_available(false)
 
 	mode = UI.READY
 	run_outcome = GameState.OUTCOME_ONGOING
 	final_elapsed_ms = 0
 	placeholder_score = 0
+	hint_calls = 0
+	hint_vehicle_id = ""
+	current_run_assisted = false
+	score_breakdown = {}
 	run_timer.reset()
 	var initial = Core.initial_state(level)
 	_apply_state_to_view(initial)
-	overlay_view.set_result(final_elapsed_ms, placeholder_score)
+	_clear_result()
 	overlay_view.set_mode(mode)
 	_on_resized()
 
@@ -211,6 +242,11 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle_pointer(pos: Vector2) -> void:
+	if demo_mode:
+		if mode == UI.READY or mode == UI.WON:
+			if overlay_view.button_at(pos) == "back":
+				_exit_demo()
+		return
 	match mode:
 		UI.CONFIRM_FORFEIT, UI.MENU, UI.WON, UI.DEADLOCK_LOSS, UI.DOOMED_LOSS, UI.SETTINGS:
 			var button: String = overlay_view.button_at(pos)
@@ -245,6 +281,10 @@ func _vehicle_at(pos: Vector2) -> String:
 
 
 func _on_overlay_button(button: String) -> void:
+	if demo_mode:
+		if button == "back":
+			_exit_demo()
+		return
 	match button:
 		"back":
 			_on_back_pressed()
@@ -262,6 +302,8 @@ func _on_overlay_button(button: String) -> void:
 			_toggle_setting("music")
 		"settings_close":
 			_close_settings()
+		"frank":
+			request_hint()
 		"vault":
 			_request_vault()
 		"next":
@@ -269,6 +311,9 @@ func _on_overlay_button(button: String) -> void:
 
 
 func _on_back_pressed() -> void:
+	if demo_mode:
+		_exit_demo()
+		return
 	if mode == UI.SETTINGS:
 		_close_settings()
 		return
@@ -291,7 +336,7 @@ func _cancel_confirm() -> void:
 	_confirm_timer_was_running = false
 	_preconfirm_mode = ""
 	overlay_view.set_mode(mode)
-	overlay_view.set_result(final_elapsed_ms, placeholder_score)
+	_refresh_overlay_result()
 
 
 func _confirm_forfeit() -> void:
@@ -303,10 +348,14 @@ func _confirm_forfeit() -> void:
 	_preconfirm_mode = ""
 	final_elapsed_ms = 0
 	placeholder_score = 0
+	score_breakdown = {}
+	hint_calls = 0
+	hint_vehicle_id = ""
 	run_outcome = GameState.OUTCOME_ONGOING
 	current_run_assisted = false
 	_feedback_busy = false
-	overlay_view.set_result(0, 0)
+	_clear_hint_visuals(true)
+	_clear_result()
 	overlay_view.set_mode(mode)
 	level_select_requested.emit()
 
@@ -335,7 +384,7 @@ func _close_settings() -> void:
 	_pre_settings_mode = ""
 	overlay_view.set_mode(mode)
 	if mode == UI.WON or mode == UI.DEADLOCK_LOSS or mode == UI.DOOMED_LOSS:
-		overlay_view.set_result(final_elapsed_ms, placeholder_score)
+		_refresh_overlay_result()
 
 
 func _toggle_setting(key: String) -> void:
@@ -345,7 +394,13 @@ func _toggle_setting(key: String) -> void:
 	var next_value: bool = not bool(current.get(key, true))
 	save_store.set_setting(key, next_value)
 	var updated: Dictionary = save_store.get_settings()
-	overlay_view.set_settings(bool(updated.get("sound", true)), bool(updated.get("music", true)))
+	var sound_on: bool = bool(updated.get("sound", true))
+	var music_on: bool = bool(updated.get("music", true))
+	overlay_view.set_settings(sound_on, music_on)
+	if audio_service != null:
+		audio_service.set_sound_enabled(sound_on)
+		audio_service.set_music_enabled(music_on)
+		audio_service.play_cue("settings")
 
 
 func _refresh_level_record() -> void:
@@ -369,6 +424,9 @@ func _restart_level() -> void:
 	run_outcome = GameState.OUTCOME_ONGOING
 	final_elapsed_ms = 0
 	placeholder_score = 0
+	score_breakdown = {}
+	hint_calls = 0
+	hint_vehicle_id = ""
 	current_run_assisted = false
 	_refresh_level_record()
 	_feedback_busy = false
@@ -379,16 +437,51 @@ func _restart_level() -> void:
 	board_view.parking_shake_offset = Vector2.ZERO
 	board_view.parking_warning = 0.0
 	board_view.highlight_slot = -1
+	_clear_hint_visuals(true)
 	mode = UI.READY
 	var initial = Core.initial_state(level)
 	_apply_state_to_view(initial)
-	overlay_view.set_result(final_elapsed_ms, placeholder_score)
+	_clear_result()
 	overlay_view.set_mode(mode)
 
 
+func _exit_demo() -> void:
+	if not demo_mode:
+		return
+	demo_mode = false
+	level_select_requested.emit()
+
+
+func _start_demo_playback() -> void:
+	if not demo_mode or level == null:
+		return
+	await get_tree().process_frame
+	while demo_mode and is_inside_tree() and mode == UI.READY:
+		var wit: Array[String] = Solver.witness(level, state, solver_cache)
+		if wit.is_empty():
+			break
+		_demo_internal_call = true
+		await request_dispatch(str(wit[0]))
+		_demo_internal_call = false
+		if demo_mode and is_inside_tree() and mode == UI.READY:
+			await _wait(0.35)
+	if not demo_mode or not is_inside_tree():
+		return
+	if mode == UI.WON and demo_loop:
+		if not instant_animations:
+			await get_tree().create_timer(1.2 / max(0.05, animation_speed_scale)).timeout
+		if demo_mode and is_inside_tree():
+			_restart_level()
+			_start_demo_playback()
+
+
 func request_dispatch(vehicle_id: String) -> void:
+	if demo_mode and not _demo_internal_call:
+		return
 	if mode != UI.READY or _feedback_busy or level == null or state == null:
 		return
+	# Any gameplay input clears a Call Frank highlight/quip.
+	_clear_hint_visuals(true)
 	var solver_t0: int = Time.get_ticks_usec()
 	var result = Core.apply_action(level, state, vehicle_id, {"solver_cache": solver_cache})
 	var solver_usec: int = Time.get_ticks_usec() - solver_t0
@@ -402,8 +495,10 @@ func request_dispatch(vehicle_id: String) -> void:
 		sequence_finished.emit()
 		return
 
-	if not run_timer.is_started():
+	if not run_timer.is_started() and not demo_mode:
 		run_timer.start()
+	if audio_service != null:
+		audio_service.play_cue("dispatch")
 	var previous_state = state
 	var outcome: int = result.outcome
 	if outcome == GameState.OUTCOME_AUTO_FINISH \
@@ -414,7 +509,6 @@ func request_dispatch(vehicle_id: String) -> void:
 
 	mode = UI.RESOLVING
 	overlay_view.set_mode(mode)
-	_set_all_highlights_off()
 	_visual_waiting = _copy_string_array(previous_state.waiting_slots)
 	_visual_feed_cursor = previous_state.feed_cursor
 	_visual_queues_remaining = _compute_queues_remaining(_visual_feed_cursor)
@@ -442,8 +536,90 @@ func request_dispatch(vehicle_id: String) -> void:
 	else:
 		mode = UI.READY
 		overlay_view.set_mode(mode)
-		overlay_view.set_result(final_elapsed_ms, placeholder_score)
+		_refresh_overlay_result()
 		sequence_finished.emit()
+
+
+func request_hint() -> Dictionary:
+	## Call Frank: one proven winning dispatch highlighted for the player.
+	## Never dispatches, mutates GameState or pauses the timer. No charge when
+	## no winning move exists.
+	last_frank_call = {"ok": false, "vehicle_id": "", "quip": "", "reason": "not_ready"}
+	if demo_mode or mode != UI.READY or _feedback_busy or level == null or state == null or run_outcome != GameState.OUTCOME_ONGOING:
+		return last_frank_call
+	var next: Dictionary = Solver.next_winning_action(level, state, solver_cache)
+	var quip: String = _frank_quips.next_quip() if _frank_quips != null else ""
+	_frank_serial += 1
+	var serial: int = _frank_serial
+	if bool(next.get("ok", false)):
+		hint_calls += 1
+		current_run_assisted = true
+		hint_vehicle_id = str(next.get("vehicle_id", ""))
+		_set_hint_highlight(hint_vehicle_id)
+		if audio_service != null:
+			audio_service.play_cue("frank")
+		if not instant_animations:
+			Input.vibrate_handheld(35)
+		last_frank_call = {
+			"ok": true, "vehicle_id": hint_vehicle_id, "quip": quip,
+			"hint_calls": hint_calls, "reason": "",
+		}
+	else:
+		hint_vehicle_id = ""
+		_clear_hint_highlight()
+		if audio_service != null:
+			audio_service.play_cue("frank")
+		last_frank_call = {
+			"ok": false, "vehicle_id": "", "quip": quip,
+			"hint_calls": hint_calls, "reason": str(next.get("reason", "not_winnable")),
+		}
+	overlay_view.show_frank_quip(quip)
+	if instant_animations:
+		overlay_view.frank_progress = 1.0
+	else:
+		_animate_frank_quip(serial)
+	return last_frank_call
+
+
+func _animate_frank_quip(serial: int) -> void:
+	if overlay_view == null:
+		return
+	var tscale: float = max(0.05, animation_speed_scale)
+	var tw: Tween = create_tween()
+	tw.tween_property(overlay_view, "frank_progress", 1.0, 0.14 / tscale).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	await tw.finished
+	await get_tree().create_timer(2.2 / tscale).timeout
+	if not is_inside_tree() or serial != _frank_serial:
+		return
+	if mode == UI.READY:
+		_clear_hint_visuals(true)
+
+
+func _set_hint_highlight(vehicle_id: String) -> void:
+	for vid in _vehicle_views.keys():
+		var v: Control = _vehicle_views[vid]
+		if v != null:
+			v.set_hint_highlight(false)
+	hint_vehicle_id = vehicle_id
+	var vv: Control = _vehicle_views.get(vehicle_id)
+	if vv != null:
+		vv.set_hint_highlight(true)
+
+
+func _clear_hint_highlight() -> void:
+	for vid in _vehicle_views.keys():
+		var vv: Control = _vehicle_views[vid]
+		if vv != null:
+			vv.set_hint_highlight(false)
+	hint_vehicle_id = ""
+
+
+func _clear_hint_visuals(clear_quip: bool) -> void:
+	_clear_hint_highlight()
+	if clear_quip:
+		_frank_serial += 1
+		if overlay_view != null:
+			overlay_view.hide_frank_quip()
 
 
 func set_next_level(next_id: String) -> void:
@@ -459,6 +635,8 @@ func _request_next_level() -> void:
 
 
 func _request_vault() -> void:
+	if demo_mode:
+		return
 	if mode != UI.READY and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS:
 		return
 	if not vault_available or level == null or state == null or _feedback_busy:
@@ -466,7 +644,9 @@ func _request_vault() -> void:
 	if run_timer.is_running() or run_timer.is_paused():
 		run_timer.stop()
 	_feedback_busy = true
-	_set_all_highlights_off()
+	_clear_hint_visuals(true)
+	if audio_service != null:
+		audio_service.play_cue("vault")
 	mode = UI.VAULTING
 	overlay_view.set_mode(mode)
 	overlay_view.vault_progress = 0.0
@@ -500,9 +680,13 @@ func _finish_vault() -> void:
 	run_outcome = GameState.OUTCOME_ONGOING
 	final_elapsed_ms = 0
 	placeholder_score = 0
+	score_breakdown = {}
+	hint_calls = 0
+	hint_vehicle_id = ""
 	current_run_assisted = false
 	mode = UI.MENU
-	overlay_view.set_result(0, 0)
+	_clear_hint_visuals(true)
+	_clear_result()
 	overlay_view.set_mode(mode)
 	if did_vault:
 		level_vaulted.emit(lid)
@@ -512,15 +696,17 @@ func _finish_vault() -> void:
 func _finish_run(outcome: int) -> void:
 	run_outcome = outcome
 	final_elapsed_ms = run_timer.elapsed_ms()
-	placeholder_score = ScorePlaceholder.compute(level, final_elapsed_ms) if outcome == GameState.OUTCOME_WIN else 0
 	if outcome == GameState.OUTCOME_WIN:
+		current_run_assisted = hint_calls > 0
+		score_breakdown = Scoring.compute(level, final_elapsed_ms, hint_calls)
+		placeholder_score = int(score_breakdown.get("finalScore", 0))
 		mode = UI.WON
-		if save_store != null and level != null:
+		if not demo_mode and save_store != null and level != null:
 			level_record = save_store.record_win(
 				level.id,
 				placeholder_score,
 				level.rules_version,
-				ScorePlaceholder.SCORE_VERSION,
+				int(score_breakdown.get("scoreVersion", Scoring.SCORE_VERSION)),
 				current_run_assisted
 			)
 			var best_raw: Variant = level_record.get("bestScore", null)
@@ -528,11 +714,21 @@ func _finish_run(outcome: int) -> void:
 		vault_available = false
 		if overlay_view != null:
 			overlay_view.set_vault_available(false)
+		if audio_service != null:
+			audio_service.play_cue("win")
 	elif outcome == GameState.OUTCOME_DEADLOCK_LOSS:
+		score_breakdown = {}
+		placeholder_score = 0
 		mode = UI.DEADLOCK_LOSS
+		if audio_service != null:
+			audio_service.play_cue("fail")
 	else:
+		score_breakdown = {}
+		placeholder_score = 0
 		mode = UI.DOOMED_LOSS
-	overlay_view.set_result(final_elapsed_ms, placeholder_score)
+		if audio_service != null:
+			audio_service.play_cue("fail")
+	_refresh_overlay_result()
 	overlay_view.set_mode(mode)
 	board_view.queue_redraw()
 	sequence_finished.emit()
@@ -544,9 +740,13 @@ func _handle_rejected_action(vehicle_id: String, result: RefCounted) -> void:
 	last_feedback_kind = ""
 	if reason == "blocked":
 		last_feedback_kind = "blocked"
+		if audio_service != null:
+			audio_service.play_cue("blocked")
 		await _play_blocked_bump(vehicle_id)
 	elif reason == "parking_full":
 		last_feedback_kind = "parking_full"
+		if audio_service != null:
+			audio_service.play_cue("parking_full")
 		await _play_parking_full(vehicle_id)
 	else:
 		await get_tree().process_frame
@@ -635,6 +835,7 @@ func _play_parking_full(vehicle_id: String) -> void:
 
 func _play_events(events: Array, auto_finish_phase: bool) -> void:
 	var total: int = events.size()
+	var boarding_step: int = 0
 	for i in range(total):
 		var ev: Dictionary = events[i]
 		var ev_type: String = str(ev.get("type", ""))
@@ -648,10 +849,17 @@ func _play_events(events: Array, auto_finish_phase: bool) -> void:
 			"vehicle_dispatched":
 				await _animate_vehicle_dispatched(ev, auto_finish_phase, speed)
 			"tourist_boarded":
+				if audio_service != null:
+					audio_service.play_cue("boarding", boarding_step)
+				boarding_step += 1
 				await _animate_tourist_boarded(ev, speed)
 			"slot_refilled":
+				if audio_service != null:
+					audio_service.play_cue("refill")
 				await _animate_slot_refilled(ev, speed)
 			"vehicle_departed":
+				if audio_service != null:
+					audio_service.play_cue("departure")
 				await _animate_vehicle_departed(ev, speed)
 			"outcome_changed":
 				pass
@@ -670,54 +878,58 @@ func _animate_vehicle_dispatched(ev: Dictionary, auto_finish_phase: bool, speed:
 		return
 	_visual_vehicle_state[vid] = {"location": "parking", "bay": bay, "onboard": 0}
 	var footprint := Vector2i(level.vehicles[idx].length, level.vehicles[idx].width)
-	var target_rect: Rect2 = board_view.parking_vehicle_rect(bay, footprint)
-	vv.unblocked = false
+	var vis: Dictionary = board_view.parking_vehicle_visual(bay, footprint)
 	if instant_animations:
-		_place_vehicle_in_parking(vv, target_rect)
+		_place_vehicle_in_parking(vv, bay, footprint)
 		return
-	if auto_finish_phase:
-		# Remaining buses already left the garage overlapped; each still enters
-		# parking from the same fixed right side during the final cascade.
-		_move_vehicle_to_layer(vv, _parking_layer)
-		vv.rotation = 0.0
-		vv.size = target_rect.size
-		vv.pivot_offset = target_rect.size * 0.5
-		var start_auto := Vector2(board_view.size.x + target_rect.size.x * 0.5 + 8.0, target_rect.position.y)
-		vv.position = start_auto
-		vv.modulate = Color.WHITE
-		vv.visible = true
-		vv.queue_redraw()
-		var auto_tween: Tween = create_tween()
-		auto_tween.tween_property(vv, "position", target_rect.position, 0.10 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		await auto_tween.finished
-		return
-	var clear_res: Dictionary = Core.clear_corridor(level, state, vid)
-	var angle_deg: int = int(level.vehicles[idx].pose_angle)
-	if bool(clear_res.get("ok", false)):
-		angle_deg = int(clear_res.get("angle", angle_deg))
-	var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
-	var metrics: Dictionary = board_view.layout_metrics()
-	var garage_rect: Rect2 = metrics["garage_rect"]
-	var exit_distance: float = garage_rect.size.length() + vv.size.length() + 100.0
-	var out_pos: Vector2 = vv.position + vec * exit_distance
-	var move_tween: Tween = create_tween()
-	move_tween.tween_property(vv, "position", out_pos, 0.18 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	await move_tween.finished
-	vv.visible = false
-	await _wait(0.04 / speed)
-	# Reappears from the fixed right side of the parking area, then parks neatly.
+	if not auto_finish_phase:
+		# Drive straight out of the garage CRT camera viewport along the clear corridor.
+		var clear_res: Dictionary = Core.clear_corridor(level, state, vid)
+		var angle_deg: int = int(level.vehicles[idx].pose_angle)
+		if bool(clear_res.get("ok", false)):
+			angle_deg = int(clear_res.get("angle", angle_deg))
+		var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
+		var metrics: Dictionary = board_view.layout_metrics()
+		var garage_rect: Rect2 = metrics["garage_rect"]
+		var exit_distance: float = garage_rect.size.length() + vv.size.length() + 100.0
+		var out_pos: Vector2 = vv.position + vec * exit_distance
+		vv.set_hint_highlight(false)
+		var move_tween: Tween = create_tween()
+		move_tween.tween_property(vv, "position", out_pos, 0.18 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		await move_tween.finished
+		vv.visible = false
+		await _wait(0.04 / speed)
+	# Terminal arrival: appear from the fixed right side in the drive lane,
+	# heading west, slide to the bay approach and turn 45 degrees nose-in.
+	var target_center: Vector2 = vis["center"]
+	var target_size: Vector2 = vis["size"]
+	var target_rot: float = deg_to_rad(float(vis["angle"]))
+	var lane_y: float = board_view.parking_lane_center_y()
+	var entry_rot: float = deg_to_rad(180.0)
 	_move_vehicle_to_layer(vv, _parking_layer)
-	vv.rotation = 0.0
-	vv.size = target_rect.size
-	vv.pivot_offset = target_rect.size * 0.5
-	var start_pos := Vector2(board_view.size.x + target_rect.size.x * 0.5 + 8.0, target_rect.position.y)
-	vv.position = start_pos
+	vv.size = target_size
+	vv.pivot_offset = target_size * 0.5
+	vv.rotation = entry_rot
+	vv.set_hint_highlight(false)
+	var start_center := Vector2(board_view.size.x + target_size.x * 0.75 + 20.0, lane_y)
+	var approach_dx: float = max(18.0, target_size.x * 0.18)
+	var approach_center := Vector2(target_center.x + (lane_y - target_center.y) + approach_dx, lane_y)
+	vv.position = start_center - target_size * 0.5
 	vv.modulate = Color.WHITE
 	vv.visible = true
 	vv.queue_redraw()
-	var appear_tween: Tween = create_tween()
-	appear_tween.tween_property(vv, "position", target_rect.position, 0.16 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	await appear_tween.finished
+	var lane_dist: float = max(1.0, start_center.distance_to(approach_center))
+	var lane_time: float = clampf(lane_dist / 1700.0, 0.07, 0.18) / speed
+	var lane_tween: Tween = create_tween()
+	lane_tween.tween_property(vv, "position", approach_center - target_size * 0.5, lane_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await lane_tween.finished
+	var park_tween: Tween = create_tween()
+	park_tween.set_parallel(true)
+	park_tween.tween_property(vv, "position", target_center - target_size * 0.5, 0.12 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	park_tween.tween_property(vv, "rotation", target_rot, 0.12 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await park_tween.finished
+	vv.position = target_center - target_size * 0.5
+	vv.rotation = target_rot
 
 func _move_vehicle_to_layer(vv: Control, layer: Control) -> void:
 	if vv.get_parent() == layer:
@@ -728,12 +940,17 @@ func _move_vehicle_to_layer(vv: Control, layer: Control) -> void:
 	layer.add_child(vv)
 
 
-func _place_vehicle_in_parking(vv: Control, rect: Rect2) -> void:
+func _place_vehicle_in_parking(vv: Control, bay: int, footprint: Vector2i) -> void:
+	var vis: Dictionary = board_view.parking_vehicle_visual(bay, footprint)
+	if vis.is_empty():
+		return
 	_move_vehicle_to_layer(vv, _parking_layer)
-	vv.rotation = 0.0
-	vv.size = rect.size
-	vv.pivot_offset = rect.size * 0.5
-	vv.position = rect.position
+	var center: Vector2 = vis["center"]
+	var dims: Vector2 = vis["size"]
+	vv.size = dims
+	vv.pivot_offset = dims * 0.5
+	vv.rotation = deg_to_rad(float(vis["angle"]))
+	vv.position = center - dims * 0.5
 	vv.visible = true
 	vv.modulate = Color.WHITE
 	vv.scale = Vector2.ONE
@@ -812,19 +1029,34 @@ func _animate_vehicle_departed(ev: Dictionary, speed: float) -> void:
 	board_view.highlight_slot = -1
 	if vv == null:
 		return
-	vv.unblocked = false
+	vv.set_hint_highlight(false)
 	if instant_animations:
 		vv.visible = false
 		vv.modulate = Color.WHITE
 		vv.scale = Vector2.ONE
 		vv.queue_redraw()
 		return
-	var base_pos: Vector2 = vv.position
-	var tween: Tween = create_tween()
-	tween.set_parallel(true)
-	tween.tween_property(vv, "position", base_pos + Vector2(0, -vv.size.y * 1.5), 0.13 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_property(vv, "modulate:a", 0.0, 0.13 / speed)
-	await tween.finished
+	# Full bus backs out tail-first along its 45-degree slot axis into the lane,
+	# turns west and drives off to the left edge (no upward fade).
+	var center: Vector2 = vv.position + vv.pivot_offset
+	var lane_y: float = board_view.parking_lane_center_y()
+	var back_dir := Vector2(cos(deg_to_rad(45.0)), sin(deg_to_rad(45.0)))
+	var reverse_dist: float = max(0.0, (lane_y - center.y) / max(0.001, back_dir.y))
+	var lane_center: Vector2 = center + back_dir * reverse_dist
+	var rev_time: float = clampf(reverse_dist / 1000.0, 0.08, 0.20) / speed
+	var rev_tween: Tween = create_tween()
+	rev_tween.tween_property(vv, "position", lane_center - vv.size * 0.5, rev_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await rev_tween.finished
+	vv.position = lane_center - vv.size * 0.5
+	# Swing to face left/west.
+	var turn_tween: Tween = create_tween()
+	turn_tween.tween_property(vv, "rotation", deg_to_rad(180.0), 0.09 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	await turn_tween.finished
+	vv.rotation = deg_to_rad(180.0)
+	var out_center := Vector2(-vv.size.x * 0.85 - 40.0, lane_center.y)
+	var drive_tween: Tween = create_tween()
+	drive_tween.tween_property(vv, "position", out_center - vv.size * 0.5, 0.19 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await drive_tween.finished
 	vv.visible = false
 	vv.modulate = Color.WHITE
 	vv.scale = Vector2.ONE
@@ -866,7 +1098,7 @@ func _play_auto_finish(auto_result: RefCounted, trigger_state: RefCounted) -> vo
 			vv2.visible = false
 			vv2.modulate = Color.WHITE
 			vv2.scale = Vector2.ONE
-			vv2.unblocked = false
+			vv2.set_hint_highlight(false)
 			vv2.queue_redraw()
 		_visual_vehicle_state[vid2] = {"location": "transit", "bay": -1, "onboard": 0}
 	await _play_events(auto_result.events, true)
@@ -879,6 +1111,7 @@ func _wait(seconds: float) -> void:
 
 func _apply_state_to_view(new_state: RefCounted) -> void:
 	state = new_state
+	_clear_hint_highlight()
 	var parked_by_index: Dictionary = {}
 	for p in state.parked:
 		parked_by_index[p.vehicle_index] = p
@@ -893,7 +1126,7 @@ func _apply_state_to_view(new_state: RefCounted) -> void:
 			_visual_vehicle_state[v.id] = {"location": "parking", "bay": p.bay, "onboard": p.onboard}
 		else:
 			_visual_vehicle_state[v.id] = {"location": "departed", "bay": -1, "onboard": 0}
-		vv.unblocked = false
+		vv.set_hint_highlight(false)
 		vv.modulate = Color.WHITE
 		vv.scale = Vector2.ONE
 		vv.queue_redraw()
@@ -902,11 +1135,24 @@ func _apply_state_to_view(new_state: RefCounted) -> void:
 	_visual_queues_remaining = _compute_queues_remaining(_visual_feed_cursor)
 	_position_vehicle_views_from_visual()
 	_apply_visuals_to_board()
-	_refresh_unblocked_highlights()
-	overlay_view.set_result(final_elapsed_ms, placeholder_score)
+	_refresh_overlay_result()
 	overlay_view.set_mode(mode)
 	overlay_view.queue_redraw()
 	state_changed.emit()
+
+
+func _refresh_overlay_result() -> void:
+	if overlay_view == null:
+		return
+	if mode == UI.WON and not score_breakdown.is_empty():
+		overlay_view.set_result_breakdown(score_breakdown)
+	else:
+		overlay_view.set_result(final_elapsed_ms, placeholder_score)
+
+
+func _clear_result() -> void:
+	if overlay_view != null:
+		overlay_view.set_result(0, 0)
 
 
 func _apply_visuals_to_board() -> void:
@@ -932,11 +1178,12 @@ func _compute_queues_remaining(cursor: int) -> Array:
 func _position_vehicle_views_from_visual() -> void:
 	if board_view == null or level == null:
 		return
-	var metrics: Dictionary = board_view.layout_metrics()
-	var garage_rect: Rect2 = metrics["garage_rect"]
-	var inset: float = 3.0
-	_garage_layer.position = garage_rect.position + Vector2(inset, inset)
-	_garage_layer.size = (garage_rect.size - Vector2(inset, inset) * 2.0).max(Vector2(1.0, 1.0))
+	var screen_rect: Rect2 = board_view.garage_screen_rect()
+	_garage_layer.position = screen_rect.position
+	_garage_layer.size = screen_rect.size.max(Vector2(1.0, 1.0))
+	if _garage_fx != null:
+		_garage_fx.position = screen_rect.position
+		_garage_fx.size = screen_rect.size.max(Vector2(1.0, 1.0))
 	_parking_layer.position = Vector2.ZERO
 	_parking_layer.size = board_view.size
 	for vid in _vehicle_views.keys():
@@ -950,30 +1197,9 @@ func _position_vehicle_views_from_visual() -> void:
 			var idx2: int = level.vehicle_index(vid)
 			var bay: int = int(vs.get("bay", 0))
 			var footprint := Vector2i(level.vehicles[idx2].length, level.vehicles[idx2].width)
-			var rect2: Rect2 = board_view.parking_vehicle_rect(bay, footprint)
-			_place_vehicle_in_parking(vv, rect2)
+			_place_vehicle_in_parking(vv, bay, footprint)
 		else:
 			vv.visible = false
-		vv.queue_redraw()
-
-func _refresh_unblocked_highlights() -> void:
-	if level == null or state == null:
-		return
-	for i in range(level.vehicles.size()):
-		var v = level.vehicles[i]
-		var vv: Control = _vehicle_views[v.id]
-		var vs: Dictionary = _visual_vehicle_state.get(v.id, {})
-		if str(vs.get("location", "")) == "garage" and Core.is_unblocked(level, state, v.id):
-			vv.unblocked = true
-		else:
-			vv.unblocked = false
-		vv.queue_redraw()
-
-
-func _set_all_highlights_off() -> void:
-	for vid in _vehicle_views.keys():
-		var vv: Control = _vehicle_views[vid]
-		vv.unblocked = false
 		vv.queue_redraw()
 
 

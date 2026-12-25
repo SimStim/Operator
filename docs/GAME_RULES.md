@@ -1,6 +1,6 @@
 # Operator — Game Rules v2
 
-**Status:** frozen (`rulesVersion = 2`). Revision 2026-12-25 changes the garage geometry from cardinal grid corridors to oriented footprints at arbitrary angles 0–359° with a single forward exit corridor per bus; the garage is a separate camera-viewport location from the tourist waiting/parking area. Boarding priority, feed, outcomes, auto-finish, loss handling, Vault/Frank meta features and scoring contract are unchanged from rules v1. Both prototype levels were re-solved and re-verified for v2 (they were later removed from shipping in M4 finalization); schemaVersion is 2. Milestone 3 (2026-12-25) froze the format/capacity table/content bands without changing gameplay rules; Milestone 4 (2026-12-25) added the 20-level campaign, level select/progression and Vault UI/save flow; no gameplay rules changed and no rulesVersion bump was required.
+**Status:** frozen (`rulesVersion = 2`). Revision 2026-12-25 changes the garage geometry from cardinal grid corridors to oriented footprints at arbitrary angles 0–359° with a single forward exit corridor per bus; the garage is a separate camera-viewport location from the tourist waiting/parking area. Boarding priority, feed, outcomes, auto-finish, loss handling, Vault/Frank meta features and scoring contract are unchanged from rules v1. Both prototype levels were re-solved and re-verified for v2 (they were later removed from shipping in M4 finalization); schemaVersion is 2. Milestone 3 (2026-12-25) froze the format/capacity table/content bands without changing gameplay rules; Milestone 4 (2026-12-25) added the campaign pipeline, level select/progression and Vault UI/save flow; Milestone 5 (2026-12-25) implemented final `scoreVersion = 2` scoring, Call Frank UI/quips/highlight and presentation-only visual changes (top-down directional bus art without chevrons/unblocked markers, CRT garage feed, single-row 45° angled bus terminal, procedural audio, demo mode). No gameplay rules changed and no rulesVersion bump was required; existing levels were not modified (five new easy levels were added for 23 verified levels).
 
 These rules are the single source of truth for the game, the solver, the level validator and the level generator. Any change to a rule after implementation starts requires a new `rulesVersion` and a full re-solve and re-verification of every level. The implementation must not contain a second, informal copy of these rules.
 
@@ -155,8 +155,8 @@ The rules engine resolves the entire dispatch in one deterministic step and prod
 
 When the player taps a vehicle that cannot be dispatched, the presentation layer gives immediate visual feedback without changing the board or starting the timer:
 
-- **Blocked vehicle:** the tapped vehicle moves forward along its facing angle until it reaches contact with the nearest blocking vehicle in its forward corridor, bumps into it and returns to its garage spot. The bumped vehicle shakes/vibrates briefly. The contact/nearest blocker is read from the core; the bump animation is presentation-only. Every vehicle always displays a forward direction marker (arrow/chevron along its facing angle); unblocked vehicles additionally use a white outline and brighter marker, never hue alone.
-- **Parking full:** a different short cue shows that parking is the problem (for example the vehicle nudges toward the full parking area while the bays/parking indicator shakes). It must be distinguishable from the blocked-vehicle bump.
+- **Blocked vehicle:** the tapped vehicle moves forward along its facing angle until it reaches contact with the nearest blocking vehicle in its forward corridor, bumps into it and returns to its garage spot. The bumped vehicle shakes/vibrates briefly. The contact/nearest blocker is read from the core; the bump animation is presentation-only. **M5 presentation decision:** every vehicle's forward direction is communicated by its top-down vehicle art — a large dark front windshield/cab glass, front mirrors/headlights/destination board at the front, and a darker rear engine deck with louvres/exhaust/tail lights at the back — rather than a chevron. There are **no persistent blocked/unblocked markers or outlines**; players discover blocking by experimentation/bumper-car taps. Core still computes unblocked legality exactly. (Call Frank's temporary pulsing hint highlight is a separate on-demand hint, not a state marker.)
+- **Parking full:** a different short cue shows that parking is the problem (for example the vehicle nudges toward the full parking area while the terminal/platforms shake). It must be distinguishable from the blocked-vehicle bump.
 - Input is ignored for the short duration of the feedback animation; the feedback never triggers a cascade, changes state, or affects the timer.
 
 ---
@@ -296,7 +296,7 @@ At the end of a cascade, no parked vehicle is eligible to board. If parking is f
 
 ## 9. Scoring contract
 
-The scoring algorithm is finalized as follows (rulesVersion is independent; the current scoring version is `scoreVersion = 2`, superseding the M3 placeholder `scoreVersion = 1`):
+The scoring algorithm is finalized as follows and implemented in Milestone 5 (`src/app/scoring.gd`; rulesVersion is independent; the current scoring version is `scoreVersion = 2`, superseding the M3 placeholder `scoreVersion = 1`):
 
 - **Base score:** derived from the level's pre-calculated exact solver state graph:
   - `ratio = losingStates / max(1, winningStates)` (from the stored exact solver metrics)
@@ -373,13 +373,13 @@ These are planned app-layer features. They do not change the core gameplay `rule
 - Vaulted levels live in a separate **Vault** screen. The player can replay them at will; winning there marks the level solved normally and removes it from the Vault.
 - No prose is needed; the vault-door icon, suction animation and Vault screen carry the meaning. No core solver or level changes.
 
-### 12.2 Call Frank (next-move hint) — included, score-penalised
+### 12.2 Call Frank (next-move hint) — included, score-penalised (implemented in M5)
 
 - A hint button (phone/angry-Frank icon) can be tapped while the board is READY.
-- The exact solver computes **one legal winning next move from the current state**. Frank never auto-plays the level; he highlights the garage vehicle to tap (glow/unique highlight/vibration, theme-safe) and leaves the tap to the player.
+- The exact solver computes **one legal winning next move from the current state** (`Solver.next_winning_action`). Frank never auto-plays the level; he highlights the garage vehicle to tap with a temporary pulsing double-ring highlight (plus optional vibration; theme-safe shape/pulse, not hue-only) and leaves the tap to the player. Highlight/quip clear on the next input/dispatch/timeout.
 - If the current state has no winning move, Frank cannot help: return no highlight and do not charge a hint (the early-doom overlay still applies).
-- Each successful call raises an angry Frank face with a short localized quip from a rotating list, e.g. “I'm busy”, “You again”, “Did your operator license expire?”. These quips are the only planned in-game text and are localized.
-- Each successful call applies a linear score penalty of 10% of the calculated clean level score (floored, e.g. 7356 → 735 per hint; cumulative penalty capped at 0) and marks the run as hint-assisted. Clean scores always rank above hinted scores on leaderboards; hinted scores never go below zero.
+- Each successful call raises an angry Frank face with a short localized quip from a rotating list, e.g. “I'm busy”, “You again”, “Did your operator license expire?”. Quips live in `data/i18n/frank_quips.json` (the only planned in-game text, localized; English originals with optional locale fields in the JSON table).
+- Each successful call applies a linear score penalty of 10% of the calculated clean level score (floored, e.g. 7356 → 735 per hint; cumulative penalty capped at 0) and marks the run as hint-assisted. Clean scores always rank above hinted scores on leaderboards; hinted scores never go below zero. Local saves keep clean/hinted bests separately and the headline best prefers clean.
 - Available in both editions; leaderboard separation matters in the paid edition. No level or core-rule changes; solver must expose a next-winning-action query. A hint call never dispatches, changes state or pauses the hidden timer.
 
 ### 12.3 Clearing courier — deferred, not in v1

@@ -1,5 +1,7 @@
 # Milestone 4 — Level difficulty report
 
+> Historical M4 18-level record; see [M5_DIFFICULTY_REPORT.md](M5_DIFFICULTY_REPORT.md) for the current 23-level campaign (M5 adds easy-06..10 with all frozen vehicle types).
+
 Active pack: `paid` (priority-selected); levels verified by exact solver (rulesVersion 2).
 
 | # | id | tier | vehicles | colours | W | P | queues/pattern | angles | initial unblocked | depth | earliest all-unblocked | solutions | reachable | winning/losing first | forced | trap | losing | cold solve ms |

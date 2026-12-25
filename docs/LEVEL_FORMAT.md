@@ -1,6 +1,6 @@
 # Operator — Level Data Format v2
 
-**Status:** `schemaVersion = 2` tied to `rulesVersion = 2` (2026-12-25 oriented arbitrary-angle revision; format frozen in Milestone 3 on 2026-12-25). Shipped levels are immutable data files; the game never generates or edits levels at runtime. Validated levels live under `data/levels/` (Milestone 4 campaign: 18 verified levels across tutorial/easy/medium/hard, listed by `data/packs/free.json` and `data/packs/paid.json`). Frozen content bands: `waitingSlots` 2–7, `parkingBays` 4–7; frozen vehicle capacities: car 4, minibus 8, coaster 12, long bus 16, double-decker 24.
+**Status:** `schemaVersion = 2` tied to `rulesVersion = 2` (2026-12-25 oriented arbitrary-angle revision; format frozen in Milestone 3 on 2026-12-25; unchanged through Milestone 5). Shipped levels are immutable data files; the game never generates or edits levels at runtime. Validated levels live under `data/levels/` (Milestone 5 campaign: 23 verified levels — 3 tutorial, 10 easy, 5 medium, 5 hard — across tutorial/easy/medium/hard, listed by `data/packs/free.json` and `data/packs/paid.json`; `easy-06..10` use minibus/coaster/long_bus/double_decker and mixed fleets including a six-platform terminal). Frozen content bands: `waitingSlots` 2–7, `parkingBays` 4–7; frozen vehicle capacities: car 4, minibus 8, coaster 12, long bus 16, double-decker 24. M5's single-row 45° terminal is presentation-only; `parkingBays` remains abstract interchangeable bays with no schema change.
 
 ---
 
@@ -144,7 +144,7 @@ The validator loads this table and requires each vehicle's `type` to exist and i
 | `paidOnly` | bool | Optional; true only on paid-edition manifests. |
 | `levels` | string[] | Ordered level IDs; each must resolve to `data/levels/<id>.json`. |
 
-Free artifacts bundle only `data/packs/free.json`; paid artifacts also bundle `data/packs/paid.json`. Paid build-isolation placeholder fields live only in the paid manifest/isolated `src/paid/**` tree and are scanned out of free artifacts by `tools/scan_artifact.py`.
+Free artifacts bundle only `data/packs/free.json`; paid artifacts also bundle `data/packs/paid.json`. Both currently index the same 23 verified levels as the shared campaign base; later paid-only packs can be added under `data/levels/paid/**`. Paid build-isolation placeholder fields live only in the paid manifest/isolated `src/paid/**` tree and are scanned out of free artifacts by `tools/scan_artifact.py`.
 
 ### 3.6 `contentHash` canonicalisation
 

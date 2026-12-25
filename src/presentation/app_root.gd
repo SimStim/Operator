@@ -52,6 +52,7 @@ func _show_level_select() -> void:
 	view.bind(catalog, progression, false)
 	view.level_selected.connect(_open_level)
 	view.vault_requested.connect(_show_vault)
+	view.demo_requested.connect(_show_demo)
 
 
 func _show_vault() -> void:
@@ -80,6 +81,30 @@ func _open_level(level_id: String) -> void:
 	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scene.run_finished.connect(_on_run_finished.bind(level_id))
 	scene.next_level_requested.connect(_open_level)
+	scene.level_select_requested.connect(_show_level_select)
+
+
+func _show_demo() -> void:
+	## Solver-driven attract/demo mode: plays tutorial-01 using the exact
+	## witness with no save/progress/score writes; player can exit at any time.
+	if catalog == null:
+		return
+	var demo_id: String = "tutorial-01"
+	if not catalog.has_level(demo_id):
+		var first: Dictionary = catalog.level_entry_at(0)
+		if first.is_empty():
+			return
+		demo_id = str(first["id"])
+	_clear_current()
+	var scene: Control = load(LEVEL_SCREEN_SCENE).instantiate()
+	scene.level_path = catalog.level_path(demo_id)
+	scene.save_store_override = save_store
+	scene.demo_mode = true
+	level_screen = scene
+	current_view = scene
+	active_level_id = ""
+	add_child(scene)
+	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scene.level_select_requested.connect(_show_level_select)
 
 

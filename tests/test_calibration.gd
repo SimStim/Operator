@@ -104,20 +104,34 @@ static func run(t) -> void:
 
 		for p in range(ContentBounds.PARKING_BAYS_MIN, ContentBounds.PARKING_BAYS_MAX + 1):
 			var info: Dictionary = BoardLayout.parking_bay_layout(parking_rect, p, float(m["gap"]))
-			t.eq(int(info["rows"]), 2, "%s P=%d calibrated to two rows" % [label, p])
+			t.eq(int(info["rows"]), 1, "%s P=%d terminal calibrated to one row" % [label, p])
+			t.eq(int(info["cols"]), p, "%s P=%d all platforms in one line" % [label, p])
+			var lane: Rect2 = BoardLayout.parking_lane_rect(parking_rect, p, float(m["gap"]))
+			t.check(parking_rect.grow(0.01).encloses(lane), "%s P=%d drive lane inside terminal" % [label, p])
+			t.check(lane.position.y >= parking_rect.position.y + float(info["platform_h"]) - 1.0, "%s P=%d lane below platforms" % [label, p])
 			var bay_rects: Array[Rect2] = []
+			var centers_y: Array[float] = []
 			for bay in range(p):
 				var br: Rect2 = BoardLayout.parking_bay_rect(parking_rect, p, float(m["gap"]), bay)
 				t.check(parking_rect.grow(0.01).encloses(br), "%s P=%d bay %d inside parking" % [label, p, bay])
+				centers_y.append(BoardLayout.parking_platform_center(parking_rect, p, float(m["gap"]), bay).y)
 				for prev_b in bay_rects:
-					t.check(not _rects_overlap(br, prev_b), "%s P=%d bays do not overlap" % [label, p])
+					t.check(not _rects_overlap(br, prev_b), "%s P=%d bay cells do not overlap" % [label, p])
 				bay_rects.append(br)
+			for cy in centers_y:
+				t.check(abs(cy - centers_y[0]) < 0.01, "%s P=%d platform centers share one horizontal line" % [label, p])
+			var pitch: float = float(info["pitch"])
 			for type_id in TYPE_FOOTPRINTS.keys():
 				var fp: Vector2i = TYPE_FOOTPRINTS[type_id]
-				var vr: Rect2 = BoardLayout.parking_vehicle_rect(BoardLayout.parking_bay_rect(parking_rect, p, float(m["gap"]), p - 1), fp)
-				var bay_last: Rect2 = BoardLayout.parking_bay_rect(parking_rect, p, float(m["gap"]), p - 1)
-				t.check(bay_last.encloses(vr), "%s P=%d %s vehicle inside bay" % [label, p, type_id])
-				t.check(min(vr.size.x, vr.size.y) >= 40.0, "%s P=%d %s readable short side (%.1f)" % [label, p, type_id, min(vr.size.x, vr.size.y)])
+				var vis_last: Dictionary = BoardLayout.parking_vehicle_visual(parking_rect, p, float(m["gap"]), p - 1, fp)
+				var size_last: Vector2 = vis_last["size"]
+				var bbox_last: Rect2 = BoardLayout.parking_vehicle_rect(parking_rect, p, float(m["gap"]), p - 1, fp)
+				t.check(Rect2(Vector2.ZERO, size).grow(0.01).encloses(bbox_last), "%s P=%d %s vehicle on-screen" % [label, p, type_id])
+				t.check(min(size_last.x, size_last.y) >= 26.0, "%s P=%d %s readable short side (%.1f)" % [label, p, type_id, min(size_last.x, size_last.y)])
+				t.eq(float(vis_last["angle"]), BoardLayout.TERMINAL_HEADING_DEG, "%s P=%d %s angled platform heading" % [label, p, type_id])
+				# Parallel 45-degree vehicles must not overlap: perpendicular centre spacing >= width.
+				var perp_space: float = pitch * sin(deg_to_rad(45.0))
+				t.check(size_last.y <= perp_space + 0.01, "%s P=%d %s fits perpendicular platform pitch (%.1f <= %.1f)" % [label, p, type_id, size_last.y, perp_space])
 
 		# Dense 30-vehicle garage readability with a 1000x700 design rectangle.
 		var gm: Dictionary = BoardLayout.garage_view_metrics(size, 1000, 700)

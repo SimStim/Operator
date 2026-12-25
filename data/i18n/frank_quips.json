@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "quips": [
+    {
+      "key": "frank_quip_01",
+      "en": "I'm busy"
+    },
+    {
+      "key": "frank_quip_02",
+      "en": "You again"
+    },
+    {
+      "key": "frank_quip_03",
+      "en": "Did your operator license expire?"
+    },
+    {
+      "key": "frank_quip_04",
+      "en": "I'm on my lunch break"
+    },
+    {
+      "key": "frank_quip_05",
+      "en": "Not now, I'm driving"
+    },
+    {
+      "key": "frank_quip_06",
+      "en": "Figure it out, rookie"
+    },
+    {
+      "key": "frank_quip_07",
+      "en": "Buzz off, I'm working"
+    },
+    {
+      "key": "frank_quip_08",
+      "en": "You called me for this?"
+    }
+  ]
+}

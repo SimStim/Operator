@@ -42,16 +42,19 @@ func _initialize() -> void:
 			var min_short: float = 9999.0
 			var sizes: Dictionary = {}
 			for type_id in TYPE_FOOTPRINTS.keys():
-				var vr: Rect2 = BoardLayout.parking_vehicle_rect(bay, TYPE_FOOTPRINTS[type_id])
-				var short_side: float = min(vr.size.x, vr.size.y)
+				var vis: Dictionary = BoardLayout.parking_vehicle_visual(parking_rect, p, float(m["gap"]), p - 1, TYPE_FOOTPRINTS[type_id])
+				var vsize: Vector2 = vis["size"]
+				var short_side: float = min(vsize.x, vsize.y)
 				min_short = min(min_short, short_side)
-				sizes[type_id] = [snappedf(vr.size.x, 0.1), snappedf(vr.size.y, 0.1)]
+				sizes[type_id] = [snappedf(vsize.x, 0.1), snappedf(vsize.y, 0.1)]
 			row["parking"][str(p)] = {
 				"rows": int(info["rows"]),
 				"cols": int(info["cols"]),
 				"bay": [snappedf(bay.size.x, 0.1), snappedf(bay.size.y, 0.1)],
 				"vehicleMinShortSide": snappedf(min_short, 0.1),
 				"vehicleSizes": sizes,
+				"laneH": snappedf(float(info["lane_h"]), 0.1),
+				"slotAngleDeg": float(info["slot_angle_deg"]),
 			}
 		var gm: Dictionary = BoardLayout.garage_view_metrics(size, 1000, 700)
 		var dense_short: float = 9999.0

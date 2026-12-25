@@ -28,7 +28,7 @@ static func run(t) -> void:
 	var caps: Dictionary = LevelPipeline.load_capacities()
 	t.check(not caps.is_empty(), "pipeline loads frozen vehicle types")
 	var specs: Array = _load_campaign_specs()
-	t.check(specs.size() == 18, "campaign spec file has 18 generated + 2 existing levels")
+	t.check(specs.size() == 23, "campaign spec file has 23 verified campaign levels")
 	var spec_lookup: Dictionary = {}
 	for raw_spec in specs:
 		var spec: Dictionary = raw_spec
@@ -126,8 +126,8 @@ static func run(t) -> void:
 			free_pack = p
 		elif str(p["id"]) == "paid":
 			paid_pack = p
-	t.check(not free_pack.is_empty() and (free_pack["levels"] as Array).size() == 18, "free manifest lists 18 levels")
-	t.check(not paid_pack.is_empty() and (paid_pack["levels"] as Array).size() == 18, "paid manifest lists 18 levels")
+	t.check(not free_pack.is_empty() and (free_pack["levels"] as Array).size() == 23, "free manifest lists 23 levels")
+	t.check(not paid_pack.is_empty() and (paid_pack["levels"] as Array).size() == 23, "paid manifest lists 23 levels")
 	t.check(int(paid_pack.get("priority", 0)) > int(free_pack.get("priority", 0)), "paid manifest has higher active priority than free")
 	if not free_pack.is_empty() and not paid_pack.is_empty():
 		for lid in free_pack["levels"]:
