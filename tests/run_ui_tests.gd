@@ -82,7 +82,8 @@ func _free_screen(screen: Control, cleanup_save: bool = true) -> void:
 func _wait_ui_idle(screen: Control, max_frames: int = 400) -> int:
 	var frames: int = 0
 	while frames < max_frames:
-		if screen.mode != UI.RESOLVING and screen.mode != UI.AUTO_FINISHING and not screen._feedback_busy:
+		if screen.mode != UI.RESOLVING and screen.mode != UI.AUTO_FINISHING \
+				and not screen._feedback_busy and not screen._dispatch_processing:
 			return frames
 		await process_frame
 		frames += 1
@@ -234,6 +235,22 @@ func _test_rejected_feedback() -> void:
 	t.check(not screen.run_timer.is_started(), "animated blocked bump does not start timer")
 	await _free_screen(screen)
 
+	# Tap during blocked-bump feedback is queued and dispatched after feedback.
+	screen = await _spawn_screen(Callable(), false)
+	screen.animation_speed_scale = 2.0
+	level = screen.level
+	screen.request_dispatch("v3")
+	t.check(screen._feedback_busy, "blocked feedback animation is active")
+	screen.request_dispatch("v0")
+	t.eq(screen.state.action_count, 0, "queued tap waits during feedback animation")
+	var fb_frames: int = await _wait_ui_idle(screen, 1200)
+	t.check(fb_frames < 1200, "feedback + queued dispatch completes")
+	t.eq(screen.state.action_count, 1, "queued tap dispatches after feedback")
+	var expected_after_fb: Dictionary = Solver.new_cache()
+	var fb_expected = Core.apply_action(level, Core.initial_state(level), "v0", {"solver_cache": expected_after_fb})
+	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, fb_expected.state_after), "queued during-feedback state matches core")
+	await _free_screen(screen)
+
 	# Bump timing: the blocker stays still while the tapped bus approaches and
 	# only starts shaking at contact when the bumping bus begins backing off.
 	screen = await _spawn_screen(Callable(), false)
@@ -357,25 +374,39 @@ func _test_legal_dispatch_timer_and_visuals() -> void:
 
 
 func _test_input_locks() -> void:
-	# Real async animation path: second tap while RESOLVING is ignored.
+	# Real async animation path: taps during RESOLVING are queued and dispatched
+	# one by one after the current cascade finishes (never ignored/lost).
 	var now: Array = [0]
 	var clock := func() -> int: return int(now[0])
 	var screen = await _spawn_screen(clock, false)
 	var level = screen.level
 	screen.request_dispatch("v0")
-	t.eq(screen.mode, UI.RESOLVING, "legal dispatch locks UI to RESOLVING")
+	t.eq(screen.mode, UI.RESOLVING, "legal dispatch enters RESOLVING")
 	screen.request_dispatch("v1")
+	t.eq(screen.mode, UI.RESOLVING, "animation remains RESOLVING while next tap queues")
 	var frames: int = await _wait_ui_idle(screen)
-	t.check(frames < 400, "resolving animation completes")
-	t.eq(screen.mode, UI.READY, "UI returns READY after resolution")
-	t.eq(screen.state.action_count, 1, "double tap during resolving dispatches only once")
+	t.check(frames < 400, "resolving animation + queued dispatch completes")
+	t.eq(screen.mode, UI.READY, "UI returns READY after queued dispatches resolve")
+	t.eq(screen.state.action_count, 2, "tap during resolving queues and dispatches v1 one by one")
 	var expected_cache: Dictionary = Solver.new_cache()
-	var expected_res = Core.apply_action(level, Core.initial_state(level), "v0", {"solver_cache": expected_cache})
-	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, expected_res.state_after), "locked second tap did not dispatch v1")
-	_assert_visual_sync(screen, "after double tap lock")
-	# Back ignored during RESOLVING.
+	var step0 = Core.apply_action(level, Core.initial_state(level), "v0", {"solver_cache": expected_cache})
+	var expected_res = Core.apply_action(level, step0.state_after, "v1", {"solver_cache": expected_cache})
+	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, expected_res.state_after), "queued second tap applies after first cascade")
+	_assert_visual_sync(screen, "after queued tap during resolving")
+	# Duplicate queued tap for the same bus is ignored.
+	screen._restart_level()
+	await process_frame
+	screen.request_dispatch("v0")
 	screen.request_dispatch("v1")
-	t.eq(screen.mode, UI.RESOLVING, "second dispatch locks again")
+	screen.request_dispatch("v1")
+	await _wait_ui_idle(screen)
+	t.eq(screen.state.action_count, 2, "duplicate queued tap is ignored")
+	# Back ignored during RESOLVING.
+	screen._restart_level()
+	await process_frame
+	var legal_now: Array[String] = Core.legal_actions(level, screen.state)
+	screen.request_dispatch(legal_now[0])
+	t.eq(screen.mode, UI.RESOLVING, "dispatch enters RESOLVING")
 	screen._on_back_pressed()
 	t.eq(screen.mode, UI.RESOLVING, "Back ignored while RESOLVING")
 	await _wait_ui_idle(screen)

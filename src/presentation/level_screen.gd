@@ -42,6 +42,8 @@ var last_feedback_kind: String = ""
 var demo_mode: bool = false
 var demo_loop: bool = true
 var _demo_internal_call: bool = false
+var _dispatch_queue: Array[String] = []
+var _dispatch_processing: bool = false
 
 var save_store_override: RefCounted = null
 var save_store: RefCounted = null
@@ -253,16 +255,21 @@ func _handle_pointer(pos: Vector2) -> void:
 			var button: String = overlay_view.button_at(pos)
 			if button != "":
 				_on_overlay_button(button)
-		UI.RESOLVING, UI.AUTO_FINISHING, UI.VAULTING:
+		UI.RESOLVING:
+			# Taps are never ignored during cascades/animations: queue them and
+			# dispatch one-by-one after the current action finishes.
+			var queued_tapped: String = _vehicle_at(pos)
+			if queued_tapped != "":
+				request_dispatch(queued_tapped)
+			return
+		UI.AUTO_FINISHING, UI.VAULTING:
 			return
 		UI.READY:
 			var hud_button: String = overlay_view.button_at(pos)
 			if hud_button != "":
 				_on_overlay_button(hud_button)
 				return
-			if _feedback_busy:
-				return
-			if _frank_billboard_at(pos):
+			if not _feedback_busy and _frank_billboard_at(pos):
 				request_hint()
 				return
 			var tapped: String = _vehicle_at(pos)
@@ -361,6 +368,7 @@ func _confirm_forfeit() -> void:
 	hint_vehicle_id = ""
 	run_outcome = GameState.OUTCOME_ONGOING
 	current_run_assisted = false
+	_clear_dispatch_queue()
 	_feedback_busy = false
 	_clear_hint_visuals(true)
 	_clear_result()
@@ -437,6 +445,7 @@ func _restart_level() -> void:
 	hint_vehicle_id = ""
 	current_run_assisted = false
 	_refresh_level_record()
+	_clear_dispatch_queue()
 	_feedback_busy = false
 	last_feedback_kind = ""
 	_preconfirm_mode = ""
@@ -453,9 +462,15 @@ func _restart_level() -> void:
 	overlay_view.set_mode(mode)
 
 
+func _clear_dispatch_queue() -> void:
+	_dispatch_queue.clear()
+	_dispatch_processing = false
+
+
 func _exit_demo() -> void:
 	if not demo_mode:
 		return
+	_clear_dispatch_queue()
 	demo_mode = false
 	level_select_requested.emit()
 
@@ -484,10 +499,37 @@ func _start_demo_playback() -> void:
 
 
 func request_dispatch(vehicle_id: String) -> void:
+	## Accepts bus taps at any active time: immediately when READY, or queued
+	## while a cascade/feedback animation is resolving and then dispatched one
+	## by one (same sequential terminal arrivals as auto-play). Taps on active
+	## overlays/end states are ignored.
 	if demo_mode and not _demo_internal_call:
 		return
-	if mode != UI.READY or _feedback_busy or level == null or state == null:
+	if level == null or state == null:
 		return
+	if mode != UI.READY and mode != UI.RESOLVING:
+		return
+	var busy: bool = _dispatch_processing or _feedback_busy or mode == UI.RESOLVING
+	if busy:
+		if _dispatch_queue.has(vehicle_id) or not _vehicle_views.has(vehicle_id):
+			return
+		var vs: Dictionary = _visual_vehicle_state.get(vehicle_id, {})
+		if str(vs.get("location", "")) != "garage":
+			return
+		_dispatch_queue.append(vehicle_id)
+		return
+	_dispatch_processing = true
+	_dispatch_queue.append(vehicle_id)
+	while not _dispatch_queue.is_empty():
+		var next_vid: String = _dispatch_queue.pop_front()
+		await _execute_dispatch(next_vid)
+		if mode != UI.READY:
+			_dispatch_queue.clear()
+			break
+	_dispatch_processing = false
+
+
+func _execute_dispatch(vehicle_id: String) -> void:
 	# Any gameplay input clears a Call Frank highlight/quip.
 	_clear_hint_visuals(true)
 	var solver_t0: int = Time.get_ticks_usec()
@@ -684,6 +726,7 @@ func _finish_vault() -> void:
 	board_view.vault_suction = 0.0
 	board_view.vault_target = Vector2.ZERO
 	board_view.queue_redraw()
+	_clear_dispatch_queue()
 	_feedback_busy = false
 	run_outcome = GameState.OUTCOME_ONGOING
 	final_elapsed_ms = 0
@@ -702,6 +745,7 @@ func _finish_vault() -> void:
 
 
 func _finish_run(outcome: int) -> void:
+	_dispatch_queue.clear()
 	run_outcome = outcome
 	final_elapsed_ms = run_timer.elapsed_ms()
 	if outcome == GameState.OUTCOME_WIN:
