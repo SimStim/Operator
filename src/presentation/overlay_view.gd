@@ -8,6 +8,8 @@ const UI = preload("res://src/presentation/ui_state.gd")
 var mode: String = UI.READY
 var elapsed_ms: int = 0
 var placeholder_score: int = 0
+var settings_sound: bool = true
+var settings_music: bool = true
 
 
 func _ready() -> void:
@@ -27,6 +29,12 @@ func set_mode(new_mode: String) -> void:
 func set_result(ms: int, score: int) -> void:
 	elapsed_ms = ms
 	placeholder_score = score
+	queue_redraw()
+
+
+func set_settings(sound_on: bool, music_on: bool) -> void:
+	settings_sound = sound_on
+	settings_music = music_on
 	queue_redraw()
 
 
@@ -55,8 +63,47 @@ func _hud_restart_center() -> Vector2:
 	return Vector2(float(m["w"]) - float(m["margin"]) - r, float(m["top_bar"]) * 0.5)
 
 
+func _hud_settings_center() -> Vector2:
+	var m: Dictionary = _metrics()
+	return Vector2(float(m["w"]) * 0.5, float(m["top_bar"]) * 0.5)
+
+
+func _menu_settings_center() -> Vector2:
+	return _hud_settings_center()
+
+
 func _hud_button_rect(center: Vector2, radius: float) -> Rect2:
 	return Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
+
+
+func _settings_panel_rect() -> Rect2:
+	var m: Dictionary = _metrics()
+	var w: float = float(m["w"])
+	var h: float = float(m["h"])
+	var panel_w: float = w * 0.78
+	var panel_h: float = h * 0.34
+	return Rect2((w - panel_w) * 0.5, (h - panel_h) * 0.5, panel_w, panel_h)
+
+
+func _settings_toggle_radius() -> float:
+	var m: Dictionary = _metrics()
+	var panel: Rect2 = _settings_panel_rect()
+	return clampf(min(panel.size.x, panel.size.y) * 0.17, 22.0, 42.0)
+
+
+func _settings_sound_center() -> Vector2:
+	var panel: Rect2 = _settings_panel_rect()
+	return Vector2(panel.position.x + panel.size.x * 0.32, panel.position.y + panel.size.y * 0.42)
+
+
+func _settings_music_center() -> Vector2:
+	var panel: Rect2 = _settings_panel_rect()
+	return Vector2(panel.position.x + panel.size.x * 0.68, panel.position.y + panel.size.y * 0.42)
+
+
+func _settings_close_center() -> Vector2:
+	var panel: Rect2 = _settings_panel_rect()
+	return Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.80)
 
 
 func _fail_panel_rect() -> Rect2:
@@ -113,6 +160,8 @@ func button_at(pos: Vector2) -> String:
 				return "back"
 			if _hud_button_rect(_hud_restart_center(), r * 1.2).has_point(pos):
 				return "restart"
+			if _hud_button_rect(_hud_settings_center(), r * 1.2).has_point(pos):
+				return "settings"
 		UI.WON:
 			var layout: Dictionary = _panel_button_layout(_win_panel_rect())
 			if (layout["left_rect"] as Rect2).has_point(pos):
@@ -132,10 +181,23 @@ func button_at(pos: Vector2) -> String:
 			if (layout3["right_rect"] as Rect2).has_point(pos):
 				return "forfeit"
 		UI.MENU:
+			var m2: Dictionary = _metrics()
+			var hr: float = float(m2["hud_radius"])
+			if _hud_button_rect(_menu_settings_center(), hr * 1.2).has_point(pos):
+				return "settings"
 			var c: Vector2 = _menu_play_center()
 			var r2: float = _menu_play_radius() * 1.2
 			if Rect2(c - Vector2(r2, r2), Vector2(r2, r2) * 2.0).has_point(pos):
 				return "play"
+		UI.SETTINGS:
+			var toggle_r: float = _settings_toggle_radius() * 1.25
+			var close_r: float = clampf(toggle_r * 0.75, 18.0, 32.0)
+			if _hud_button_rect(_settings_sound_center(), toggle_r).has_point(pos):
+				return "settings_sound"
+			if _hud_button_rect(_settings_music_center(), toggle_r).has_point(pos):
+				return "settings_music"
+			if _hud_button_rect(_settings_close_center(), close_r).has_point(pos):
+				return "settings_close"
 	return ""
 
 
@@ -155,6 +217,8 @@ func _draw() -> void:
 			_draw_fail(mode == UI.DEADLOCK_LOSS)
 		UI.CONFIRM_FORFEIT:
 			_draw_confirm()
+		UI.SETTINGS:
+			_draw_settings()
 
 
 func _draw_menu() -> void:
@@ -163,6 +227,8 @@ func _draw_menu() -> void:
 	var r: float = _menu_play_radius()
 	_draw_box(Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), Palette.PANEL, Palette.BORDER, int(r * 0.45), 3)
 	_draw_play_icon(c + Vector2(r * 0.08, 0.0), r * 0.42, Palette.WHITE)
+	var m: Dictionary = _metrics()
+	_draw_icon_button(_menu_settings_center(), float(m["hud_radius"]), "settings", 1.0)
 
 
 func _draw_hud(active: bool) -> void:
@@ -171,6 +237,7 @@ func _draw_hud(active: bool) -> void:
 	var alpha: float = 1.0 if active else 0.28
 	_draw_icon_button(_hud_back_center(), r, "back", alpha)
 	_draw_icon_button(_hud_restart_center(), r, "restart", alpha)
+	_draw_icon_button(_hud_settings_center(), r, "settings", alpha)
 
 
 func _draw_fail(is_deadlock: bool) -> void:
@@ -231,6 +298,32 @@ func _draw_win() -> void:
 	_draw_icon_button(layout["right_center"], r, "back", 1.0)
 
 
+func _draw_settings() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55), true)
+	var panel: Rect2 = _settings_panel_rect()
+	_draw_box(panel, Palette.PANEL, Palette.WHITE, 18, 3)
+	var tr: float = _settings_toggle_radius()
+	_draw_toggle_button(_settings_sound_center(), tr, "sound", settings_sound)
+	_draw_toggle_button(_settings_music_center(), tr, "music", settings_music)
+	var cr: float = clampf(tr * 0.75, 18.0, 32.0)
+	_draw_icon_button(_settings_close_center(), cr, "back", 1.0)
+
+
+func _draw_toggle_button(center: Vector2, radius: float, icon_name: String, active: bool) -> void:
+	var rect: Rect2 = Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
+	var fill: Color = Color(Palette.PANEL_LIGHT, 0.95) if active else Color(Palette.PANEL, 0.85)
+	var border: Color = Palette.WHITE if active else Palette.BORDER
+	_draw_box(rect, fill, border, int(radius * 0.42), 2)
+	var color: Color = Palette.WHITE if active else Color(Palette.WHITE, 0.55)
+	if icon_name == "sound":
+		_draw_speaker_icon(center, radius * 0.50, color)
+	else:
+		_draw_music_icon(center, radius * 0.50, color)
+	if not active:
+		var w: float = max(2.5, radius * 0.14)
+		draw_line(center + Vector2(-radius * 0.48, -radius * 0.48), center + Vector2(radius * 0.48, radius * 0.48), Palette.WHITE, w, true)
+
+
 func _draw_icon_button(center: Vector2, radius: float, icon_name: String, alpha: float) -> void:
 	var rect: Rect2 = Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
 	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95 * alpha), Color(Palette.BORDER, alpha), int(radius * 0.45), 2)
@@ -242,6 +335,8 @@ func _draw_icon_button(center: Vector2, radius: float, icon_name: String, alpha:
 			_draw_restart_icon(center, radius * 0.48, color)
 		"forfeit":
 			_draw_forfeit_icon(center, radius * 0.48, color)
+		"settings":
+			_draw_gear_icon(center, radius * 0.48, color)
 
 
 func _draw_box(rect: Rect2, fill: Color, border: Color, radius: int, border_width: int) -> void:
@@ -306,6 +401,43 @@ func _draw_forfeit_icon(c: Vector2, r: float, color: Color) -> void:
 		c + Vector2(r * 0.78, 0.0),
 		c + Vector2(r * 0.34, r * 0.42),
 	]), color, w, true)
+
+
+func _draw_gear_icon(c: Vector2, r: float, color: Color) -> void:
+	var w: float = max(2.2, r * 0.18)
+	draw_arc(c, r * 0.44, 0.0, TAU, 20, color, w, true)
+	draw_circle(c, r * 0.16, color)
+	for i in range(8):
+		var ang: float = TAU * float(i) / 8.0
+		var d := Vector2(cos(ang), sin(ang))
+		var perp := Vector2(-d.y, d.x)
+		var inner: Vector2 = c + d * r * 0.54
+		var outer: Vector2 = c + d * r * 0.86
+		draw_line(inner, outer, color, max(2.0, r * 0.22), true)
+		draw_line(outer - perp * w * 0.2, outer + perp * w * 0.2, color, max(2.0, r * 0.22), true)
+
+
+func _draw_speaker_icon(c: Vector2, r: float, color: Color) -> void:
+	var w: float = max(2.2, r * 0.18)
+	draw_colored_polygon(PackedVector2Array([
+		c + Vector2(-r * 0.72, -r * 0.20),
+		c + Vector2(-r * 0.38, -r * 0.20),
+		c + Vector2(0.02, -r * 0.58),
+		c + Vector2(0.02, r * 0.58),
+		c + Vector2(-r * 0.38, r * 0.20),
+		c + Vector2(-r * 0.72, r * 0.20),
+	]), color)
+	draw_arc(c + Vector2(r * 0.12, 0.0), r * 0.48, -PI * 0.32, PI * 0.32, 12, color, w, true)
+	draw_arc(c + Vector2(r * 0.12, 0.0), r * 0.78, -PI * 0.30, PI * 0.30, 16, color, w, true)
+
+
+func _draw_music_icon(c: Vector2, r: float, color: Color) -> void:
+	var w: float = max(2.2, r * 0.18)
+	draw_line(c + Vector2(-r * 0.16, r * 0.34), c + Vector2(-r * 0.16, -r * 0.58), color, w, true)
+	draw_line(c + Vector2(-r * 0.16, -r * 0.58), c + Vector2(r * 0.58, -r * 0.78), color, w, true)
+	draw_line(c + Vector2(r * 0.58, -r * 0.78), c + Vector2(r * 0.58, r * 0.12), color, w, true)
+	draw_circle(c + Vector2(-r * 0.42, r * 0.44), r * 0.28, color)
+	draw_circle(c + Vector2(r * 0.32, r * 0.22), r * 0.28, color)
 
 
 func _draw_clock_icon(c: Vector2, r: float, color: Color) -> void:

@@ -18,12 +18,28 @@ const UI = preload("res://src/presentation/ui_state.gd")
 const SCENE_PATH: String = "res://src/presentation/level_screen.tscn"
 
 var t = null
+var _save_counter: int = 0
 
 
-func _spawn_screen(clock: Callable = Callable(), instant: bool = true) -> Control:
+func _cleanup_save_file(path: String) -> void:
+	if path == "":
+		return
+	var abs_path: String = ProjectSettings.globalize_path(path)
+	for suffix in ["", ".tmp", ".bak"]:
+		var p: String = abs_path + str(suffix)
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
+
+
+func _spawn_screen(clock: Callable = Callable(), instant: bool = true, save_path_override: String = "") -> Control:
 	var scene: Control = load(SCENE_PATH).instantiate()
 	scene.instant_animations = instant
 	scene.animation_speed_scale = 1.0 if instant else 120.0
+	_save_counter += 1
+	if save_path_override != "":
+		scene.save_path = save_path_override
+	else:
+		scene.save_path = "user://operator_ui_test_%d_%d.json" % [OS.get_process_id(), _save_counter]
 	if clock.is_valid():
 		scene.timer_clock = clock
 	root.add_child(scene)
@@ -31,9 +47,12 @@ func _spawn_screen(clock: Callable = Callable(), instant: bool = true) -> Contro
 	return scene
 
 
-func _free_screen(screen: Control) -> void:
+func _free_screen(screen: Control, cleanup_save: bool = true) -> void:
+	var save_path_to_clean: String = str(screen.save_path)
 	screen.queue_free()
 	await process_frame
+	if cleanup_save:
+		_cleanup_save_file(save_path_to_clean)
 
 
 func _wait_ui_idle(screen: Control, max_frames: int = 400) -> int:
@@ -129,6 +148,7 @@ func _initialize() -> void:
 	await _test_early_doom_fail_overlay()
 	await _test_deadlock_fail_overlay()
 	await _test_back_confirm_and_lifecycle()
+	await _test_save_and_settings()
 	await _test_randomized_taps()
 	if t.failures.is_empty():
 		print("All UI tests passed: %d checks, 0 failures" % t.checks)
@@ -479,6 +499,91 @@ func _test_back_confirm_and_lifecycle() -> void:
 	t.eq(screen.run_timer.elapsed_ms(), 0, "play clears elapsed")
 	_assert_visual_sync(screen, "after play from menu")
 	await _free_screen(screen)
+
+
+func _test_save_and_settings() -> void:
+	var now: Array = [0]
+	var clock := func() -> int: return int(now[0])
+	var save_path: String = "user://operator_ui_test_save_%d.json" % OS.get_process_id()
+	_cleanup_save_file(save_path)
+	var screen = await _spawn_screen(clock, true, save_path)
+	var level = screen.level
+	var settings_center: Vector2 = screen.overlay_view._hud_settings_center()
+	t.eq(screen.overlay_view.button_at(settings_center), "settings", "READY HUD settings hit area")
+	# Complete a level cleanly and verify local save status/best.
+	for vid in ["v0", "v1", "v2", "v4", "v5"]:
+		now[0] += 100
+		await screen.request_dispatch(vid)
+	t.eq(screen.mode, UI.WON, "save test reaches win")
+	t.eq(screen.best_score, screen.placeholder_score, "win updates best score")
+	t.eq(bool(screen.level_record.get("solved", false)), true, "win records solved status")
+	t.eq(bool(screen.level_record.get("solvedClean", false)), true, "clean win records solvedClean")
+	t.eq(int(screen.level_record.get("bestCleanScore", -1)), screen.placeholder_score, "clean win records clean best")
+	t.check(FileAccess.file_exists(save_path), "win writes local save file")
+	var win_score: int = screen.placeholder_score
+	# Restart and win slower -> lower placeholder score does not overwrite best.
+	screen._restart_level()
+	await process_frame
+	now[0] = 0
+	for vid2 in ["v0", "v1", "v2", "v4", "v5"]:
+		now[0] += 1000
+		await screen.request_dispatch(vid2)
+	t.eq(screen.mode, UI.WON, "slower save test reaches win")
+	t.check(screen.placeholder_score < win_score, "slower run scores lower than prior best")
+	t.eq(screen.best_score, win_score, "lower score does not overwrite saved best")
+	t.eq(int(screen.level_record.get("bestCleanScore", -1)), win_score, "lower score keeps clean best")
+	await _free_screen(screen, false)
+
+	# New screen with same save path loads saved record and settings.
+	var screen2 = await _spawn_screen(clock, true, save_path)
+	t.eq(screen2.best_score, win_score, "reload restores saved best score")
+	t.eq(bool(screen2.level_record.get("solved", false)), true, "reload restores solved status")
+	t.eq(screen2.overlay_view.settings_sound, true, "default sound setting shown")
+	t.eq(screen2.overlay_view.settings_music, true, "default music setting shown")
+
+	# Open settings from READY after a dispatch: timer pauses and resumes on close.
+	await screen2.request_dispatch("v0")
+	now[0] += 50
+	t.eq(screen2.run_timer.elapsed_ms(), 50, "timer running before settings")
+	screen2._handle_pointer(screen2.overlay_view._hud_settings_center())
+	t.eq(screen2.mode, UI.SETTINGS, "settings button opens settings mode")
+	t.eq(screen2.overlay_view.mode, UI.SETTINGS, "settings overlay mode")
+	t.check(screen2.run_timer.is_paused(), "settings pauses hidden timer")
+	now[0] += 500
+	t.eq(screen2.run_timer.elapsed_ms(), 50, "timer frozen while settings open")
+	# Toggle sound + music icon buttons.
+	screen2._handle_pointer(screen2.overlay_view._settings_sound_center())
+	t.eq(screen2.overlay_view.settings_sound, false, "sound toggle off")
+	t.eq(bool(screen2.save_store.get_settings()["sound"]), false, "sound setting saved")
+	screen2._handle_pointer(screen2.overlay_view._settings_music_center())
+	t.eq(screen2.overlay_view.settings_music, false, "music toggle off")
+	t.eq(bool(screen2.save_store.get_settings()["music"]), false, "music setting saved")
+	# Back/Escape closes settings and resumes the paused timer.
+	screen2._on_back_pressed()
+	t.eq(screen2.mode, UI.READY, "backs closes settings to READY")
+	t.check(screen2.run_timer.is_running(), "closing settings resumes timer")
+	now[0] += 25
+	t.eq(screen2.run_timer.elapsed_ms(), 75, "timer continues after settings close")
+	# Settings accessible from MENU and returns to MENU.
+	screen2._on_back_pressed()
+	screen2._confirm_forfeit()
+	t.eq(screen2.mode, UI.MENU, "forfeit reaches menu for settings test")
+	var menu_settings: Vector2 = screen2.overlay_view._menu_settings_center()
+	t.eq(screen2.overlay_view.button_at(menu_settings), "settings", "MENU settings hit area")
+	screen2._handle_pointer(menu_settings)
+	t.eq(screen2.mode, UI.SETTINGS, "menu opens settings")
+	t.eq(screen2.overlay_view.settings_sound, false, "reloaded settings sound off")
+	t.eq(screen2.overlay_view.settings_music, false, "reloaded settings music off")
+	screen2._handle_pointer(screen2.overlay_view._settings_close_center())
+	t.eq(screen2.mode, UI.MENU, "settings close returns MENU")
+	await _free_screen(screen2, false)
+
+	# Toggled settings persist across fresh reload.
+	var screen3 = await _spawn_screen(clock, true, save_path)
+	t.eq(screen3.overlay_view.settings_sound, false, "persisted sound setting reloaded")
+	t.eq(screen3.overlay_view.settings_music, false, "persisted music setting reloaded")
+	await _free_screen(screen3, false)
+	_cleanup_save_file(save_path)
 
 
 func _test_randomized_taps() -> void:

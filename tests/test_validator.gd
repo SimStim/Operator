@@ -16,6 +16,7 @@ static func _raw_example() -> Dictionary:
 static func _proof_free_options() -> Dictionary:
 	return {
 		"check_solver": false,
+		"enforce_content_bounds": false,
 		"verify_hash": false,
 		"require_hash": false,
 		"require_solver": false,
@@ -166,6 +167,34 @@ static func run(t) -> void:
 	p_zero["parkingBays"] = 0
 	t.check(not bool(Validator.validate_dict(p_zero, caps, structural_opts)["ok"]), "rejects parkingBays < 1")
 
+	# Frozen content bounds enforced by default for shipped-level validation.
+	var bounds_opts: Dictionary = {
+		"check_solver": false,
+		"verify_hash": false,
+		"require_hash": false,
+		"require_solver": false,
+	}
+	var p_low: Dictionary = raw.duplicate(true)
+	p_low["parkingBays"] = 3
+	var p_low_val: Dictionary = Validator.validate_dict(p_low, caps, bounds_opts)
+	t.check(not bool(p_low_val["ok"]), "rejects parkingBays below frozen band")
+	t.check("\n".join(p_low_val["errors"]).find("parkingBays 3 is outside") >= 0, "parkingBays lower bound error message")
+	var p_high: Dictionary = raw.duplicate(true)
+	p_high["parkingBays"] = 8
+	var p_high_val: Dictionary = Validator.validate_dict(p_high, caps, bounds_opts)
+	t.check(not bool(p_high_val["ok"]), "rejects parkingBays above frozen band")
+	t.check("\n".join(p_high_val["errors"]).find("parkingBays 8 is outside") >= 0, "parkingBays upper bound error message")
+	var w_low: Dictionary = raw.duplicate(true)
+	w_low["waitingSlots"] = 1
+	var w_low_val: Dictionary = Validator.validate_dict(w_low, caps, bounds_opts)
+	t.check(not bool(w_low_val["ok"]), "rejects waitingSlots below frozen band")
+	t.check("\n".join(w_low_val["errors"]).find("waitingSlots 1 is outside") >= 0, "waitingSlots lower bound error message")
+	var w_high: Dictionary = raw.duplicate(true)
+	w_high["waitingSlots"] = 8
+	var w_high_val: Dictionary = Validator.validate_dict(w_high, caps, bounds_opts)
+	t.check(not bool(w_high_val["ok"]), "rejects waitingSlots above frozen band")
+	t.check("\n".join(w_high_val["errors"]).find("waitingSlots 8 is outside") >= 0, "waitingSlots upper bound error message")
+
 	var duplicate_vehicle_id: Dictionary = raw.duplicate(true)
 	duplicate_vehicle_id["vehicles"][1]["id"] = "v0"
 	t.check(not bool(Validator.validate_dict(duplicate_vehicle_id, caps, structural_opts)["ok"]), "rejects duplicate vehicle id")
@@ -248,6 +277,7 @@ static func run(t) -> void:
 		"require_solver": true,
 		"verify_hash": false,
 		"require_hash": false,
+		"enforce_content_bounds": false,
 	})
 	t.check(not bool(uw_val["ok"]), "rejects unwinnable level")
 	t.check("\n".join(uw_val["errors"]).find("not winnable") >= 0, "unwinnable error message")

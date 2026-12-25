@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "paid",
+  "title": "Operator Paid Pack",
+  "paidOnly": true,
+  "buildIsolation": {
+    "sentinel": "OPERATOR_PAID_SENTINEL_v1",
+    "leaderboardEndpoint": "https://leaderboards.operator.invalid/v1/scores",
+    "leaderboardGameId": "operator-paid-sentinel-game-id",
+    "syncQueueField": "pendingLeaderboardScores"
+  },
+  "levels": [
+    "proto-example",
+    "prototype-01"
+  ]
+}

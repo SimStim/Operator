@@ -10,6 +10,7 @@ const GameState = preload("res://src/core/game_state.gd")
 const Core = preload("res://src/core/core.gd")
 const RunTimer = preload("res://src/app/run_timer.gd")
 const ScorePlaceholder = preload("res://src/app/score_placeholder.gd")
+const SaveStore = preload("res://src/app/save_store.gd")
 const BoardView = preload("res://src/presentation/board_view.gd")
 const VehicleView = preload("res://src/presentation/vehicle_view.gd")
 const OverlayView = preload("res://src/presentation/overlay_view.gd")
@@ -26,10 +27,22 @@ signal sequence_finished
 signal run_finished(outcome: int)
 
 var level_path: String = DEFAULT_LEVEL_PATH
+var save_path: String = SaveStore.DEFAULT_PATH
 var instant_animations: bool = false
 var animation_speed_scale: float = 1.0
 var timer_clock: Callable = Callable()
 var last_feedback_kind: String = ""
+
+var save_store: RefCounted = null
+var level_record: Dictionary = {}
+var best_score: int = 0
+var current_run_assisted: bool = false
+var _pre_settings_mode: String = ""
+var _settings_timer_was_running: bool = false
+var perf_probe_enabled: bool = false
+var _perf_frames: int = 0
+var _perf_delta_sum: float = 0.0
+var _perf_delta_max: float = 0.0
 
 var level: RefCounted = null
 var state: RefCounted = null
@@ -58,9 +71,41 @@ var _paused_by_background: bool = false
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cmd_args: PackedStringArray = OS.get_cmdline_args()
+	var user_args: PackedStringArray = OS.get_cmdline_user_args()
+	perf_probe_enabled = cmd_args.has("--operator-perf-probe") or user_args.has("--operator-perf-probe")
 	run_timer = RunTimer.new(timer_clock)
+	save_store = SaveStore.new(save_path)
+	save_store.load_save()
 	_load_level()
 	resized.connect(_on_resized)
+	if perf_probe_enabled:
+		set_process(true)
+		print("OPERATOR_PERF ready_ms=%d viewport=%dx%d godot=%s" % [
+			Time.get_ticks_msec(),
+			int(size.x), int(size.y),
+			str(Engine.get_version_info().get("string", "")),
+		])
+
+
+func _process(delta: float) -> void:
+	if not perf_probe_enabled:
+		return
+	_perf_frames += 1
+	_perf_delta_sum += delta
+	_perf_delta_max = max(_perf_delta_max, delta)
+	if _perf_frames >= 120:
+		var avg_ms: float = (_perf_delta_sum / float(_perf_frames)) * 1000.0
+		var max_ms: float = _perf_delta_max * 1000.0
+		print("OPERATOR_PERF frames=%d fps=%.1f avg_ms=%.2f max_ms=%.2f" % [
+			_perf_frames,
+			1000.0 / max(0.001, avg_ms),
+			avg_ms,
+			max_ms,
+		])
+		_perf_frames = 0
+		_perf_delta_sum = 0.0
+		_perf_delta_max = 0.0
 
 
 func _load_level() -> void:
@@ -99,6 +144,10 @@ func _load_level() -> void:
 	overlay_view = OverlayView.new()
 	add_child(overlay_view)
 	overlay_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if save_store != null:
+		var saved_settings: Dictionary = save_store.get_settings()
+		overlay_view.set_settings(bool(saved_settings.get("sound", true)), bool(saved_settings.get("music", true)))
+	_refresh_level_record()
 
 	mode = UI.READY
 	run_outcome = GameState.OUTCOME_ONGOING
@@ -117,14 +166,14 @@ func _notification(what: int) -> void:
 		_on_back_pressed()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		_app_paused = true
-		if not _paused_by_background and mode != UI.CONFIRM_FORFEIT and run_timer != null and run_timer.is_running():
+		if not _paused_by_background and mode != UI.CONFIRM_FORFEIT and mode != UI.SETTINGS and run_timer != null and run_timer.is_running():
 			run_timer.pause()
 			_paused_by_background = true
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_app_paused = false
 		if _paused_by_background:
 			_paused_by_background = false
-			if mode != UI.CONFIRM_FORFEIT and run_timer != null and run_timer.is_paused():
+			if mode != UI.CONFIRM_FORFEIT and mode != UI.SETTINGS and run_timer != null and run_timer.is_paused():
 				run_timer.resume()
 
 
@@ -148,7 +197,7 @@ func _input(event: InputEvent) -> void:
 
 func _handle_pointer(pos: Vector2) -> void:
 	match mode:
-		UI.CONFIRM_FORFEIT, UI.MENU, UI.WON, UI.DEADLOCK_LOSS, UI.DOOMED_LOSS:
+		UI.CONFIRM_FORFEIT, UI.MENU, UI.WON, UI.DEADLOCK_LOSS, UI.DOOMED_LOSS, UI.SETTINGS:
 			var button: String = overlay_view.button_at(pos)
 			if button != "":
 				_on_overlay_button(button)
@@ -190,9 +239,20 @@ func _on_overlay_button(button: String) -> void:
 			_cancel_confirm()
 		"forfeit":
 			_confirm_forfeit()
+		"settings":
+			_open_settings()
+		"settings_sound":
+			_toggle_setting("sound")
+		"settings_music":
+			_toggle_setting("music")
+		"settings_close":
+			_close_settings()
 
 
 func _on_back_pressed() -> void:
+	if mode == UI.SETTINGS:
+		_close_settings()
+		return
 	if mode == UI.RESOLVING or mode == UI.AUTO_FINISHING or mode == UI.MENU or mode == UI.CONFIRM_FORFEIT:
 		return
 	_preconfirm_mode = mode
@@ -225,9 +285,58 @@ func _confirm_forfeit() -> void:
 	final_elapsed_ms = 0
 	placeholder_score = 0
 	run_outcome = GameState.OUTCOME_ONGOING
+	current_run_assisted = false
 	_feedback_busy = false
 	overlay_view.set_result(0, 0)
 	overlay_view.set_mode(mode)
+
+
+func _open_settings() -> void:
+	if mode != UI.READY and mode != UI.MENU:
+		return
+	_pre_settings_mode = mode
+	_settings_timer_was_running = run_timer.is_running()
+	if _settings_timer_was_running:
+		run_timer.pause()
+	mode = UI.SETTINGS
+	if save_store != null:
+		var s: Dictionary = save_store.get_settings()
+		overlay_view.set_settings(bool(s.get("sound", true)), bool(s.get("music", true)))
+	overlay_view.set_mode(mode)
+
+
+func _close_settings() -> void:
+	if mode != UI.SETTINGS:
+		return
+	mode = _pre_settings_mode if _pre_settings_mode != "" else UI.READY
+	if _settings_timer_was_running and run_timer.is_paused():
+		run_timer.resume()
+	_settings_timer_was_running = false
+	_pre_settings_mode = ""
+	overlay_view.set_mode(mode)
+	if mode == UI.WON or mode == UI.DEADLOCK_LOSS or mode == UI.DOOMED_LOSS:
+		overlay_view.set_result(final_elapsed_ms, placeholder_score)
+
+
+func _toggle_setting(key: String) -> void:
+	if mode != UI.SETTINGS or save_store == null:
+		return
+	var current: Dictionary = save_store.get_settings()
+	var next_value: bool = not bool(current.get(key, true))
+	save_store.set_setting(key, next_value)
+	var updated: Dictionary = save_store.get_settings()
+	overlay_view.set_settings(bool(updated.get("sound", true)), bool(updated.get("music", true)))
+
+
+func _refresh_level_record() -> void:
+	level_record = {}
+	best_score = 0
+	if save_store == null or level == null:
+		return
+	level_record = save_store.get_level(level.id)
+	var best_raw: Variant = level_record.get("bestScore", null)
+	if best_raw != null:
+		best_score = int(best_raw)
 
 
 func _restart_level() -> void:
@@ -237,6 +346,8 @@ func _restart_level() -> void:
 	run_outcome = GameState.OUTCOME_ONGOING
 	final_elapsed_ms = 0
 	placeholder_score = 0
+	current_run_assisted = false
+	_refresh_level_record()
 	_feedback_busy = false
 	last_feedback_kind = ""
 	_preconfirm_mode = ""
@@ -255,7 +366,14 @@ func _restart_level() -> void:
 func request_dispatch(vehicle_id: String) -> void:
 	if mode != UI.READY or _feedback_busy or level == null or state == null:
 		return
+	var solver_t0: int = Time.get_ticks_usec()
 	var result = Core.apply_action(level, state, vehicle_id, {"solver_cache": solver_cache})
+	var solver_usec: int = Time.get_ticks_usec() - solver_t0
+	if perf_probe_enabled:
+		print("OPERATOR_PERF action vehicle=%s ok=%s outcome=%s usec=%d cache_winnable=%d" % [
+			vehicle_id, str(result.ok), str(result.outcome), solver_usec,
+			(solver_cache.get("winnable", {}) as Dictionary).size(),
+		])
 	if not result.ok:
 		await _handle_rejected_action(vehicle_id, result)
 		sequence_finished.emit()
@@ -311,6 +429,16 @@ func _finish_run(outcome: int) -> void:
 	placeholder_score = ScorePlaceholder.compute(level, final_elapsed_ms) if outcome == GameState.OUTCOME_WIN else 0
 	if outcome == GameState.OUTCOME_WIN:
 		mode = UI.WON
+		if save_store != null and level != null:
+			level_record = save_store.record_win(
+				level.id,
+				placeholder_score,
+				level.rules_version,
+				ScorePlaceholder.SCORE_VERSION,
+				current_run_assisted
+			)
+			var best_raw: Variant = level_record.get("bestScore", null)
+			best_score = int(best_raw) if best_raw != null else placeholder_score
 	elif outcome == GameState.OUTCOME_DEADLOCK_LOSS:
 		mode = UI.DEADLOCK_LOSS
 	else:

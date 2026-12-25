@@ -2,6 +2,8 @@ extends RefCounted
 ## Milestone 2 placeholder only. The final scoring formula is Milestone 5
 ## (scoreVersion = 1); this exists so the win panel can show icon/number data.
 
+const SCORE_VERSION: int = 1
+
 
 static func compute(_level: RefCounted, elapsed_ms: int) -> int:
 	var base: int = 1000

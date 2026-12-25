@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "free",
+  "title": "Operator Free Pack",
+  "levels": [
+    "proto-example",
+    "prototype-01"
+  ]
+}

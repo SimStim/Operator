@@ -9,6 +9,7 @@ const Geometry = preload("res://src/core/geometry.gd")
 const Rules = preload("res://src/core/rules.gd")
 const Core = preload("res://src/core/core.gd")
 const Solver = preload("res://src/core/solver.gd")
+const ContentBounds = preload("res://src/core/content_bounds.gd")
 
 
 static func validate_file(path: String, vehicle_type_capacities: Dictionary = {}, options: Dictionary = {}) -> Dictionary:
@@ -34,6 +35,7 @@ static func validate_level(level: LevelDef, options: Dictionary = {}) -> Diction
 	var require_solver: bool = bool(options.get("require_solver", check_solver))
 	var verify_hash: bool = bool(options.get("verify_hash", true))
 	var require_hash: bool = bool(options.get("require_hash", verify_hash))
+	var enforce_content_bounds: bool = bool(options.get("enforce_content_bounds", true))
 	var solution_cap: int = int(options.get("solution_cap", 1000000))
 
 	# --- Setup-count and colour checks ---
@@ -67,6 +69,9 @@ static func validate_level(level: LevelDef, options: Dictionary = {}) -> Diction
 	var total_tourists: int = level.feed_stream.size()
 	if level.waiting_slots_count > total_tourists:
 		errors.append("waitingSlots %d exceeds total tourists %d" % [level.waiting_slots_count, total_tourists])
+	if enforce_content_bounds:
+		for bound_error in ContentBounds.validate_level(level):
+			errors.append(bound_error)
 
 	var seats_by_color: Dictionary = {}
 	var total_seats: int = 0

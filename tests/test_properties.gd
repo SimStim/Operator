@@ -13,6 +13,7 @@ const Helpers = preload("res://tests/helpers.gd")
 
 const STRUCTURAL_ONLY: Dictionary = {
 	"check_solver": false,
+	"enforce_content_bounds": false,
 	"verify_hash": false,
 	"require_hash": false,
 	"require_solver": false,

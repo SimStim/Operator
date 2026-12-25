@@ -1,6 +1,6 @@
 # Operator — Game Rules v2
 
-**Status:** frozen for the current prototype (`rulesVersion = 2`). Revision 2026-12-25 changes the garage geometry from cardinal grid corridors to oriented footprints at arbitrary angles 0–359° with a single forward exit corridor per bus; the garage is a separate camera-viewport location from the tourist waiting/parking area. Boarding priority, feed, outcomes, auto-finish, loss handling, Vault/Frank meta features and scoring contract are unchanged from rules v1. Both existing prototype levels were re-solved and re-verified for v2; schemaVersion is 2.
+**Status:** frozen (`rulesVersion = 2`). Revision 2026-12-25 changes the garage geometry from cardinal grid corridors to oriented footprints at arbitrary angles 0–359° with a single forward exit corridor per bus; the garage is a separate camera-viewport location from the tourist waiting/parking area. Boarding priority, feed, outcomes, auto-finish, loss handling, Vault/Frank meta features and scoring contract are unchanged from rules v1. Both existing prototype levels were re-solved and re-verified for v2; schemaVersion is 2. Milestone 3 (2026-12-25) froze the format/capacity table/content bands without changing gameplay rules; no rulesVersion bump was required.
 
 These rules are the single source of truth for the game, the solver, the level validator and the level generator. Any change to a rule after implementation starts requires a new `rulesVersion` and a full re-solve and re-verification of every level. The implementation must not contain a second, informal copy of these rules.
 
@@ -342,7 +342,7 @@ A level is accepted into the game only if all checks pass under `rulesVersion`:
 - [ ] `exitPaths` is the flat list of the exact garage vehicles whose footprints intersect the forward swept corridor; all references are valid, with no duplicates or self-references.
 - [ ] Peeling removes every vehicle; at least one vehicle is unblocked in the initial state.
 - [ ] The initial state does **not** satisfy the auto-finish condition.
-- [ ] `W >= 1`, `P >= 1`, and the configured parameter bounds for the level's tier are respected.
+- [ ] Frozen content bands are respected: `waitingSlots` in 2–7 and `parkingBays` in 4–7 (synthetic unit fixtures may opt out; shipped levels use the tier guidance in LEVEL_FORMAT). Vehicle types/capacities match the frozen `data/vehicle_types.json`.
 - [ ] Feed stream consumes every queue exactly once.
 - [ ] At least one winning solution exists; the stored witness replays to a win through the exact game rules.
 - [ ] The solver's stored solution count and difficulty metrics match a fresh computation.
