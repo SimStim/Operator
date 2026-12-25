@@ -26,9 +26,20 @@ func _ready() -> void:
 	_music_player = AudioStreamPlayer.new()
 	_music_player.bus = "Master"
 	_music_player.volume_db = -21.0
+	_music_player.finished.connect(_on_music_finished)
 	add_child(_music_player)
 	if music_enabled:
 		_ensure_music()
+		_music_player.play()
+
+
+func _on_music_finished() -> void:
+	# The music stream is intentionally non-looping: Godot 4.8 Android crashes
+	# in AudioTrack when looping a runtime-generated AudioStreamWAV. Restarting
+	# the one-shot on `finished` keeps the soft loop without that engine bug.
+	if not music_enabled or not is_inside_tree() or _music_stream == null:
+		return
+	if _music_player != null:
 		_music_player.play()
 
 
@@ -197,10 +208,10 @@ func _build_music() -> AudioStreamWAV:
 		var env: float = sin(local_t * PI) * 0.45 + 0.12 * (1.0 - local_t)
 		var drone: float = sin(TAU * 110.0 * float(i) / float(SAMPLE_RATE)) * 0.25
 		var s: float = (sin(phase_arp) * 0.55 + _wave_sample("triangle", phase_arp) * 0.25) * env + drone * 0.20
-		# Smooth fade at both loop ends to avoid clicks.
+		# Smooth fade at both ends to avoid clicks when the one-shot restarts.
 		var loop_fade: float = min(1.0, min(t * 40.0, (1.0 - t) * 40.0))
 		samples[i] = s * loop_fade * 0.16
-	return _pcm_from_samples(samples, true)
+	return _pcm_from_samples(samples, false)
 
 
 func _wave_sample(wave: String, phase: float) -> float:

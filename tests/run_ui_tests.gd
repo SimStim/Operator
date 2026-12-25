@@ -928,6 +928,10 @@ func _test_audio_and_coverage() -> void:
 	# CRT camera overlay/vehicle layer wiring and terminal lane.
 	t.check(screen._garage_fx != null and screen._garage_fx.get_parent() == screen.board_view, "CRT scanline overlay above garage viewport")
 	t.check(screen._garage_layer.clip_contents, "garage layer clipped to CRT viewport")
+	# Android AudioTrack crash workaround: runtime WAV music is non-looping and
+	# restarted on `finished` instead of using AudioStreamWAV loop_mode.
+	screen.audio_service._ensure_music()
+	t.eq(screen.audio_service._music_stream.loop_mode, AudioStreamWAV.LOOP_DISABLED, "music stream avoids runtime WAV loop mode")
 	var screen_rect: Rect2 = screen.board_view.garage_screen_rect()
 	t.check(screen._garage_layer.position.distance_to(screen_rect.position) < 0.01, "garage layer aligned to CRT screen")
 	t.check(screen._garage_fx.size.distance_to(screen_rect.size) < 0.01, "CRT overlay sized to garage screen")
