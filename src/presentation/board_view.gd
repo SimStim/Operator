@@ -6,11 +6,18 @@ extends Control
 const Palette = preload("res://src/themes/default_palette.gd")
 const TokenArt = preload("res://src/presentation/token_art.gd")
 const BoardLayout = preload("res://src/presentation/board_layout.gd")
+const FrankArt = preload("res://src/presentation/frank_art.gd")
 
 var level: RefCounted = null
 var waiting_visual: Array[String] = []
 var queues_remaining: Array = []  # one Array[String] per queue; index 0 is front
 var highlight_slot: int = -1
+var billboard_text: String = "Better Call Frank"
+var billboard_active: bool = true:
+	set(value):
+		if billboard_active != value:
+			billboard_active = value
+			queue_redraw()
 
 var parking_shake_offset: Vector2 = Vector2.ZERO:
 	set(value):
@@ -110,6 +117,16 @@ func parking_lane_center_y() -> float:
 	return BoardLayout.parking_lane_center_y(parking_rect, p, float(m["gap"]))
 
 
+func frank_billboard_rect() -> Rect2:
+	var m: Dictionary = layout_metrics()
+	return BoardLayout.queue_billboard_rect(m["queue_rect"] as Rect2)
+
+
+func queue_tokens_rect() -> Rect2:
+	var m: Dictionary = layout_metrics()
+	return BoardLayout.queue_tokens_rect(m["queue_rect"] as Rect2)
+
+
 func waiting_slot_rect(slot: int) -> Rect2:
 	var m: Dictionary = layout_metrics()
 	var waiting_rect: Rect2 = m["waiting_rect"]
@@ -143,37 +160,44 @@ func _draw() -> void:
 	_draw_terminal_panel(parking_rect)
 
 	_draw_queues(queue_rect)
+	_draw_frank_billboard(queue_rect)
 	_draw_waiting_row(waiting_rect)
 	_draw_parking(parking_rect)
 	_draw_garage(garage_rect)
+
+
+func _draw_frank_billboard(queue_rect: Rect2) -> void:
+	var rect: Rect2 = BoardLayout.queue_billboard_rect(queue_rect)
+	FrankArt.draw_billboard(self, rect, billboard_text, billboard_active)
 
 
 func _draw_queues(queue_rect: Rect2) -> void:
 	var q_count: int = level.queues.size()
 	if q_count <= 0:
 		return
+	var tokens_rect: Rect2 = BoardLayout.queue_tokens_rect(queue_rect)
 	var max_count: int = 1
 	for q in range(q_count):
 		if q < queues_remaining.size():
 			max_count = max(max_count, _array_size(queues_remaining[q]))
-	var gap: float = clampf(queue_rect.size.x * 0.015, 6.0, 18.0)
-	var col_w: float = (queue_rect.size.x - gap * float(q_count - 1)) / float(q_count)
-	var avail_h: float = max(1.0, queue_rect.size.y * 0.88)
-	var token_d: float = min(col_w * 0.42, avail_h / (float(max_count) * 1.18))
-	token_d = clampf(token_d, 7.0, 24.0)
+	var gap: float = clampf(tokens_rect.size.x * 0.015, 6.0, 18.0)
+	var col_w: float = (tokens_rect.size.x - gap * float(q_count - 1)) / float(q_count)
+	var avail_h: float = max(1.0, tokens_rect.size.y * 0.90)
+	var token_d: float = min(col_w * 0.42, avail_h / (float(max_count) * 1.16))
+	token_d = clampf(token_d, 5.0, 24.0)
 	var step: float = token_d * 1.12
-	var bottom_pad: float = clampf(queue_rect.size.y * 0.06, 4.0, 12.0)
+	var bottom_pad: float = clampf(tokens_rect.size.y * 0.05, 3.0, 10.0)
 	for q2 in range(q_count):
-		var col: Rect2 = queue_column_rect(q2)
-		var guide := Rect2(col.position + Vector2(col.size.x * 0.18, 4.0), Vector2(col.size.x * 0.64, col.size.y - 8.0))
+		var col: Rect2 = BoardLayout.queue_column_rect(tokens_rect, q_count, gap, q2)
+		var guide := Rect2(col.position + Vector2(col.size.x * 0.18, 3.0), Vector2(col.size.x * 0.64, col.size.y - 6.0))
 		_draw_box(guide, Color(Palette.PANEL_LIGHT, 0.35), Color(Palette.BORDER, 0.4), 10, 1)
 		var tokens: Array = queues_remaining[q2] if q2 < queues_remaining.size() else []
 		for i in range(tokens.size()):
 			var center: Vector2 = Vector2(
 				col.get_center().x,
-				queue_rect.end.y - bottom_pad - token_d * 0.5 - float(i) * step
+				tokens_rect.end.y - bottom_pad - token_d * 0.5 - float(i) * step
 			)
-			if center.y - token_d * 0.5 < queue_rect.position.y + 2.0:
+			if center.y - token_d * 0.5 < tokens_rect.position.y + 2.0:
 				break
 			var adjusted: Dictionary = _apply_vault_suction(center, i, token_d)
 			TokenArt.draw_tourist(self, adjusted["center"], float(adjusted["size"]), str(tokens[i]))

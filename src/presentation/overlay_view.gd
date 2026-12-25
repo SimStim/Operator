@@ -3,6 +3,7 @@ extends Control
 ## placeholder. No prose labels; numbers appear only on the result panel.
 
 const Palette = preload("res://src/themes/default_palette.gd")
+const FrankArt = preload("res://src/presentation/frank_art.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 
 var mode: String = UI.READY
@@ -111,12 +112,13 @@ func _metrics() -> Dictionary:
 
 
 func _hud_slot_center(slot: int) -> Vector2:
-	## Five evenly spaced HUD slots: back, settings, Frank, Vault, Restart.
+	## Four evenly spaced HUD slots: back, settings, Vault, Restart.
+	## Call Frank is the interactive billboard in the queue area.
 	var m: Dictionary = _metrics()
 	var r: float = float(m["hud_radius"])
 	var left: float = float(m["margin"]) + r
 	var right: float = float(m["w"]) - float(m["margin"]) - r
-	var x: float = left + (right - left) * float(clampi(slot, 0, 4)) / 4.0
+	var x: float = left + (right - left) * float(clampi(slot, 0, 3)) / 3.0
 	return Vector2(x, float(m["top_bar"]) * 0.5)
 
 
@@ -128,21 +130,12 @@ func _hud_settings_center() -> Vector2:
 	return _hud_slot_center(1)
 
 
-func _hud_frank_center() -> Vector2:
+func _hud_vault_center() -> Vector2:
 	return _hud_slot_center(2)
 
 
-func _hud_frank_radius() -> float:
-	var m: Dictionary = _metrics()
-	return float(m["hud_radius"])
-
-
-func _hud_vault_center() -> Vector2:
-	return _hud_slot_center(3)
-
-
 func _hud_restart_center() -> Vector2:
-	return _hud_slot_center(4)
+	return _hud_slot_center(3)
 
 
 func _hud_vault_radius() -> float:
@@ -276,8 +269,6 @@ func button_at(pos: Vector2) -> String:
 				return "restart"
 			if _hud_button_rect(_hud_settings_center(), r * 1.2).has_point(pos):
 				return "settings"
-			if _hud_button_rect(_hud_frank_center(), _hud_frank_radius() * 1.2).has_point(pos):
-				return "frank"
 			if vault_available and _hud_button_rect(_hud_vault_center(), _hud_vault_radius() * 1.15).has_point(pos):
 				return "vault"
 		UI.WON:
@@ -369,7 +360,6 @@ func _draw_hud(active: bool) -> void:
 		return
 	_draw_icon_button(_hud_back_center(), r, "back", alpha)
 	_draw_icon_button(_hud_settings_center(), r, "settings", alpha)
-	_draw_icon_button(_hud_frank_center(), _hud_frank_radius(), "frank", alpha)
 	_draw_vault_button(_hud_vault_center(), _hud_vault_radius(), alpha, vault_available)
 	_draw_icon_button(_hud_restart_center(), r, "restart", alpha)
 
@@ -423,8 +413,8 @@ func _draw_win() -> void:
 	var hint_calls: int = int(bd.get("hintCalls", 0))
 	# Assisted Frank badge (face icon + call count), top-left inside the panel.
 	if assisted:
-		var badge_c := Vector2(panel.position.x + panel.size.x * 0.15, panel.position.y + panel.size.y * 0.055)
-		_draw_frank_face(badge_c, min(panel.size.y * 0.050, panel.size.x * 0.052), Color("#f1c84b"))
+		var badge_c := Vector2(panel.position.x + panel.size.x * 0.15, panel.position.y + panel.size.y * 0.070)
+		FrankArt.draw_bunny_face(self, badge_c, min(panel.size.y * 0.043, panel.size.x * 0.045), Color("#f1c84b"))
 		if font != null:
 			var badge_text: String = "×" + str(max(1, hint_calls))
 			draw_string(font, badge_c + Vector2(panel.size.y * 0.045, panel.size.y * 0.022), badge_text,
@@ -497,28 +487,9 @@ func _draw_breakdown_icon(c: Vector2, r: float, kind: String, color: Color) -> v
 				c + Vector2(r * 0.44, -r * 0.34),
 			]), color, w2, true)
 		"frank":
-			_draw_frank_face(c, r * 0.82, color)
+			FrankArt.draw_bunny_face(self, c + Vector2(0.0, r * 0.30), r * 0.68, color)
 		_:
 			draw_circle(c, r * 0.55, color)
-
-
-func _draw_frank_face(c: Vector2, r: float, color: Color) -> void:
-	# Angry Frank face: head outline, slanted brows, eyes and frowning mouth.
-	var w: float = max(1.8, r * 0.14)
-	draw_arc(c, r * 0.82, 0.0, TAU, 28, color, w, true)
-	draw_line(c + Vector2(-r * 0.52, -r * 0.36), c + Vector2(-r * 0.10, -r * 0.14), color, w, true)
-	draw_line(c + Vector2(r * 0.52, -r * 0.36), c + Vector2(r * 0.10, -r * 0.14), color, w, true)
-	draw_circle(c + Vector2(-r * 0.28, -r * 0.02), max(1.1, r * 0.10), color)
-	draw_circle(c + Vector2(r * 0.28, -r * 0.02), max(1.1, r * 0.10), color)
-	draw_arc(c + Vector2(0.0, r * 0.46), r * 0.38, PI + 0.35, TAU - 0.35, 14, color, w, true)
-
-
-func _draw_frank_icon(c: Vector2, r: float, color: Color) -> void:
-	# Phone handset + Frank face for the Call Frank HUD button.
-	_draw_frank_face(c, r, color)
-	# Small handset over the lower-right corner.
-	var hc: Vector2 = c + Vector2(r * 0.62, r * 0.62)
-	draw_arc(hc, r * 0.26, PI * 0.12, PI * 0.88, 10, color, max(1.8, r * 0.16), true)
 
 
 func _draw_frank_quip() -> void:
@@ -537,9 +508,9 @@ func _draw_frank_quip() -> void:
 	var center: Vector2 = bubble.get_center()
 	var scaled := Rect2(center - bubble.size * 0.5 * scale_pop, bubble.size * scale_pop)
 	_draw_box(scaled, Color(Palette.PANEL_LIGHT, 0.98), Palette.WHITE, int(clampf(bubble_h * 0.28, 10.0, 26.0)), 2)
-	var face_r: float = min(scaled.size.y * 0.34, scaled.size.x * 0.075)
-	var face_c := Vector2(scaled.position.x + face_r * 1.9, scaled.get_center().y)
-	_draw_frank_face(face_c, face_r, Color("#f1c84b"))
+	var face_r: float = min(scaled.size.y * 0.25, scaled.size.x * 0.060)
+	var face_c := Vector2(scaled.position.x + face_r * 2.1, scaled.get_center().y + face_r * 0.40)
+	FrankArt.draw_bunny_face(self, face_c, face_r, Color("#f1c84b"))
 	var font: Font = ThemeDB.fallback_font
 	if font != null and frank_quip != "":
 		var text_x: float = face_c.x + face_r * 1.7
@@ -628,8 +599,6 @@ func _draw_icon_button(center: Vector2, radius: float, icon_name: String, alpha:
 			_draw_forfeit_icon(center, radius * 0.48, color)
 		"settings":
 			_draw_gear_icon(center, radius * 0.48, color)
-		"frank":
-			_draw_frank_icon(center, radius * 0.52, color)
 		"next":
 			_draw_next_icon(center, radius * 0.48, color)
 

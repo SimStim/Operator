@@ -65,8 +65,12 @@ static func run(t) -> void:
 	t.check(q1 != q2, "Frank quips rotate")
 	quips.reset_rotation()
 	t.eq(quips.next_quip(), q1, "Frank quip rotation can reset")
+	t.eq(quips.billboard_text(), "Better Call Frank", "Frank billboard text loaded")
+	quips._billboard = {}
+	t.eq(quips.billboard_text(), "Better Call Frank", "Frank billboard text fallback")
 	var missing = FrankQuips.new("res://data/i18n/does-not-exist.json")
 	t.eq(missing.count(), 0, "missing quip file yields no quips without crashing")
+	t.eq(missing.billboard_text(), "Better Call Frank", "missing quip file still has billboard fallback")
 
 	# Clean scores rank above hinted scores even if a hinted run scores higher raw.
 	var base: String = "user://test_scoring_rank_%d" % OS.get_process_id()

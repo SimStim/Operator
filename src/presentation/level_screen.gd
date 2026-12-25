@@ -152,6 +152,7 @@ func _load_level() -> void:
 	board_view = BoardView.new()
 	add_child(board_view)
 	board_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	board_view.billboard_text = _frank_quips.billboard_text() if _frank_quips != null else "Better Call Frank"
 	board_view.bind_level(level)
 
 	_garage_layer = Control.new()
@@ -261,9 +262,18 @@ func _handle_pointer(pos: Vector2) -> void:
 				return
 			if _feedback_busy:
 				return
+			if _frank_billboard_at(pos):
+				request_hint()
+				return
 			var tapped: String = _vehicle_at(pos)
 			if tapped != "":
 				request_dispatch(tapped)
+
+
+func _frank_billboard_at(pos: Vector2) -> bool:
+	if board_view == null or demo_mode:
+		return false
+	return board_view.frank_billboard_rect().grow(6.0).has_point(pos)
 
 
 func _vehicle_at(pos: Vector2) -> String:
@@ -302,8 +312,6 @@ func _on_overlay_button(button: String) -> void:
 			_toggle_setting("music")
 		"settings_close":
 			_close_settings()
-		"frank":
-			request_hint()
 		"vault":
 			_request_vault()
 		"next":

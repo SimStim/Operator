@@ -812,11 +812,18 @@ func _test_call_frank_and_scoring() -> void:
 	var screen = await _spawn_screen(clock, true, save_path)
 	var level = screen.level
 	var initial = Core.initial_state(level)
-	t.eq(screen.overlay_view.button_at(screen.overlay_view._hud_frank_center()), "frank", "READY HUD Call Frank hit area")
+	var billboard: Rect2 = screen.board_view.frank_billboard_rect()
+	var queue_rect: Rect2 = screen.board_view.layout_metrics()["queue_rect"]
+	t.check(queue_rect.encloses(billboard), "Better Call Frank billboard sits in upper queue area")
+	t.eq(screen.board_view.billboard_text, "Better Call Frank", "billboard shows localized Better Call Frank text")
+	t.check(screen._frank_billboard_at(billboard.get_center()), "billboard is the Call Frank hit target")
+	t.check(not screen.overlay_view.has_method("_hud_frank_center"), "no Call Frank button in top HUD")
 	t.check(screen.audio_service != null, "audio service attached to level screen")
-	# Call Frank on the initial READY state: proven winning move, no state/timer change.
+	# Call Frank on the initial READY state via the billboard: proven winning
+	# move, no state/timer change.
 	var key_before: String = Core.canonical_key(level, screen.state)
-	var res1: Dictionary = screen.request_hint()
+	screen._handle_pointer(billboard.get_center())
+	var res1: Dictionary = screen.last_frank_call
 	t.check(bool(res1.get("ok", false)), "Call Frank returns a winning move on initial winnable state")
 	var hinted_id: String = str(res1.get("vehicle_id", ""))
 	var proven: Dictionary = Solver.next_winning_action(level, initial)

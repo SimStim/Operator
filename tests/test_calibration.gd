@@ -84,6 +84,15 @@ static func run(t) -> void:
 		t.check(parking_rect.end.y <= garage_rect.position.y + 0.01, "%s parking before garage" % label)
 		t.check(garage_rect.size.y >= size.y * 0.24, "%s garage retains usable height" % label)
 
+		# Billboard sits in the upper queue area; tourist columns stay below it.
+		var billboard_rect: Rect2 = BoardLayout.queue_billboard_rect(queue_rect)
+		var tokens_rect: Rect2 = BoardLayout.queue_tokens_rect(queue_rect)
+		t.check(queue_rect.grow(0.01).encloses(billboard_rect), "%s billboard inside queue area" % label)
+		t.check(queue_rect.grow(0.01).encloses(tokens_rect), "%s queue tokens area inside queue panel" % label)
+		t.check(tokens_rect.position.y >= billboard_rect.end.y + 4.0, "%s queue tokens start below billboard/posts" % label)
+		t.check(billboard_rect.size.y >= 50.0, "%s billboard readable height" % label)
+		t.check(tokens_rect.size.y >= 90.0, "%s queue token area retains usable height" % label)
+
 		# Waiting slots and queue columns at max frozen widths stay non-overlapping.
 		var w_rects: Array[Rect2] = []
 		for slot in range(ContentBounds.WAITING_SLOTS_MAX):

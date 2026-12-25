@@ -8,6 +8,7 @@ extends RefCounted
 const DEFAULT_PATH: String = "res://data/i18n/frank_quips.json"
 
 var _rows: Array = []  # [{key, text}]
+var _billboard: Dictionary = {}
 var _next_index: int = 0
 
 
@@ -17,6 +18,7 @@ func _init(path: String = DEFAULT_PATH, locale: String = "") -> void:
 
 func load_file(path: String, locale: String = "") -> bool:
 	_rows.clear()
+	_billboard.clear()
 	_next_index = 0
 	if not FileAccess.file_exists(path):
 		return false
@@ -27,6 +29,9 @@ func load_file(path: String, locale: String = "") -> bool:
 	if parser.parse(text) != OK or typeof(parser.data) != TYPE_DICTIONARY:
 		return false
 	var data: Dictionary = parser.data
+	var billboard_raw: Variant = data.get("billboard", {})
+	if typeof(billboard_raw) == TYPE_DICTIONARY:
+		_billboard = (billboard_raw as Dictionary).duplicate(true)
 	var quips_raw: Variant = data.get("quips", [])
 	if typeof(quips_raw) != TYPE_ARRAY:
 		return false
@@ -54,6 +59,19 @@ func load_file(path: String, locale: String = "") -> bool:
 
 func count() -> int:
 	return _rows.size()
+
+
+func billboard_text(locale: String = "") -> String:
+	var lang: String = locale
+	if lang == "":
+		lang = TranslationServer.get_locale()
+	var short_lang: String = lang.split("_")[0].split("-")[0]
+	for key in [short_lang, lang, "en"]:
+		if _billboard.has(key):
+			var value: String = str(_billboard[key]).strip_edges()
+			if value != "":
+				return value
+	return "Better Call Frank"
 
 
 func quip_at(index: int) -> String:

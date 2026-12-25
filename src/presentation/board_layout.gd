@@ -223,6 +223,27 @@ static func waiting_slot_rect(waiting_rect: Rect2, waiting_slots: int, gap: floa
 	)
 
 
+static func queue_billboard_rect(queue_rect: Rect2) -> Rect2:
+	## Interactive "Better Call Frank" billboard in the upper queue area.
+	var bh: float = clampf(queue_rect.size.y * 0.24, 54.0, 86.0)
+	var bw: float = queue_rect.size.x * 0.76
+	var top_pad: float = clampf(queue_rect.size.y * 0.02, 4.0, 8.0)
+	return Rect2(
+		queue_rect.position.x + (queue_rect.size.x - bw) * 0.5,
+		queue_rect.position.y + top_pad,
+		bw,
+		bh
+	)
+
+
+static func queue_tokens_rect(queue_rect: Rect2) -> Rect2:
+	## Tourist columns occupy the area below the billboard and its sign posts.
+	var billboard: Rect2 = queue_billboard_rect(queue_rect)
+	var post_gap: float = clampf(queue_rect.size.y * 0.06, 10.0, 16.0)
+	var top: float = billboard.end.y + post_gap
+	return Rect2(queue_rect.position.x, top, queue_rect.size.x, max(1.0, queue_rect.end.y - top - 2.0))
+
+
 static func queue_column_rect(queue_rect: Rect2, queue_count: int, gap: float, queue_index: int) -> Rect2:
 	var q_count: int = max(1, queue_count)
 	var col_w: float = (queue_rect.size.x - gap * float(q_count - 1)) / float(q_count)
