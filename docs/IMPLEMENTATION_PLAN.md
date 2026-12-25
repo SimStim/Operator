@@ -1,6 +1,6 @@
 # Operator — Implementation Plan
 
-**Plan version:** 1.1 (2026-12-24) — revised with design-review notes
+**Plan version:** 1.2 (2026-12-24) — adds Vault, Call Frank and deferred courier decisions
 **Rules version:** 1 (see [GAME_RULES.md](GAME_RULES.md))
 **Status:** pre-production; this document is the working plan for the first prototype and the route to release.
 
@@ -10,7 +10,7 @@
 
 ### 1.1 One-sentence pitch
 
-A commute-friendly, text-free Android puzzle game (with a planned PC/Steam port): unblock the right vehicles from a cramped exit-only garage, park them next to waiting tourists, and trigger satisfying colour-matching cascades before the parking area jams.
+A commute-friendly, icon-driven Android puzzle game (with a planned PC/Steam port): unblock the right vehicles from a cramped exit-only garage, park them next to waiting tourists, and trigger satisfying colour-matching cascades before the parking area jams.
 
 ### 1.2 Core loop
 
@@ -25,13 +25,15 @@ A commute-friendly, text-free Android puzzle game (with a planned PC/Steam port)
 5. The player wins when all vehicles have departed. The level is lost if parking jams with no useful dispatch, or earlier if the exact solver proves no winning continuation remains. A loss plays out the cascade, shows a fail notice over the upper screen and leaves the board visible to study; only Restart resets.
 6. If every remaining garage vehicle is unblocked and free parking bays can hold them all, the game auto-finishes the remaining dispatches itself; the timer stops at that trigger.
 7. A finished level yields a score based on pre-calculated difficulty plus a small completion-time multiplier. Best scores and solved levels are saved locally.
+8. Stuck players can **Vault** the level (skip/archive for later, no penalty) or **Call Frank** for one solver-chosen next move at a score penalty; hinted runs rank below clean runs.
 
 ### 1.3 Design pillars
 
 - **Fairness:** every level is proven solvable offline; a losing state is detected exactly, never guessed; lost boards stay visible for learning.
 - **Clarity:** the player always knows why something happened. Animations are short, sequential and readable; block feedback is visual, not textual.
-- **Generosity:** the free edition is fully playable; the paid edition adds lots more levels and, later, paid-only leaderboards. No ads, consumables, boosters, energy, cheats or pay-to-win. Restart is unlimited and free.
-- **Focus:** one input (dispatch a vehicle), one screen, text-free in-play UI, portrait phones first, offline play.
+- **Generosity:** the free edition is fully playable; the paid edition adds lots more levels and, later, paid-only leaderboards. No ads, consumables, boosters, energy, cheats or pay-to-win. Restart is unlimited and free. The Vault lets anyone skip without penalty.
+- **Agency:** Call Frank highlights the bus; the player still taps it. Only the optional demo mode or the forced-win auto-finish plays moves automatically.
+- **Focus:** one input (dispatch a vehicle), one screen, icon/number-driven in-play UI (Frank's short localized quips are the only prose), portrait phones first, offline play.
 - **Craft over fluff:** gameplay must read instantly; themes, animation polish and cosmetic expressions are optional layers on top.
 - **Testability:** rules are pure, deterministic and shared with the solver, generator, tests and CI.
 
@@ -59,8 +61,10 @@ The hard parts are therefore **clarity of rules, feel of the cascade, level cura
 - Pre-built, offline-verified levels with stored witnesses and solution counts; vehicle counts start small and may grow to 20–30 on later hard levels as solver and fun budgets allow.
 - Unlimited restart, back-button forfeit confirmation, no mid-level save.
 - Hidden timer with bounded score multiplier; local best score per level; local solved progress.
-- Icon-only, text-free in-play interface; tutorial-through-play levels; optional solver-driven demo/attract mode using stored witnesses or live solving.
-- Level select, settings (icon-based audio toggles), no written instructions.
+- Icon/number-driven in-play interface; the only planned prose is Frank's short localized quips. Tutorial-through-play levels; optional solver-driven demo/attract mode using stored witnesses or live solving.
+- **Vault (skip/archive):** bank-vault-door icon + comic tourist-suction animation; vaulted levels are skipped in normal progression, never marked solved, and listed in a Vault screen for later play. No score/leaderboard effect.
+- **Call Frank (hint):** one solver-chosen winning next move from the current state; angry Frank face with a short localized quip; highlights the garage bus to tap; player keeps agency. Each successful call costs score, flags the run as hinted, never goes below zero; clean scores rank above hinted scores; no charge when no winning move exists.
+- Level select, Vault screen, icon-based settings (audio toggles), no written instructions beyond Frank's quips.
 - Two launch editions from one source: **Free** (fully playable base game) and **Paid** (one-time purchase, many more levels). Leaderboards ship later as a paid-only feature.
 - Offline-first; no ads, consumables, analytics SDKs or gameplay boosters. Free build physically excludes paid-only code and plugins.
 
@@ -68,14 +72,15 @@ The hard parts are therefore **clarity of rules, feel of the cascade, level cura
 
 - Paid-only per-level online leaderboards and score sync, with server-side score validation/entitlement checks.
 - Full themes/skins: high-contrast colour-blind/symbol-only accessibility theme first, then Commodore 64-style 16-colour pixel theme, ZX Spectrum-style 8-colour + bright theme, ASCII/Hack-style icon set, and other palettes/renderers. The neutral-art + ink-mask pipeline is set up in the base release so themes are mostly data/art.
+- **Clearing courier / wildcard bus (deferred, not scheduled):** calling a courier to remove waiting tourists is not in v1. If revisited, it requires changing the win condition to “all tourists are in buses” (a new `rulesVersion`) plus solver/witness/auto-finish updates; it is not a no-rule-change feature. See section 4.10.
 - Cosmetic tourist expressions and annoyance reactions.
 - PC/Steam port (Windows/Linux first; Steam Deck-friendly), with Steam achievements/cloud/leaderboards as appropriate.
 - Cloud save / accounts.
-- Store-listing, legal and platform text localisation. In-game text is intentionally absent.
+- Store-listing, legal and platform text localisation. In-game prose is limited to Frank's localized quips.
 
 ### 2.3 Explicit non-goals
 
-- Undo, recall, hints, solutions for sale, boosters, extra delivery buses, cheat moves.
+- Undo, recall, cheats, auto-playing hints, solutions for sale, boosters, extra delivery buses, cheat moves. (Frank highlights only; the player still taps.)
 - Mid-level persistence.
 - Real-time timers, failing on elapsed time, energy systems.
 - Decoy vehicles; levels always use every vehicle and every seat.
@@ -98,6 +103,7 @@ The hard parts are therefore **clarity of rules, feel of the cascade, level cura
 | Themes | Theme-token architecture from day 1; full themes post-v1 | Logical colour IDs never depend on art. Neutral tourist art + ink masks make recolouring and C64/ZX/ASCII/symbol themes cheap to add later. |
 | Online (later) | Paid-only; custom backend preferred over pure Play Games client scores | Not needed for v1. Keep score records versioned, server-validate paid entitlement and score submissions for bragging-rights integrity. |
 | Monetisation | Free + paid editions | Both fully offline; no ads, subscriptions, consumables or boosters. Free edition is a complete playable game; paid one-time edition adds many more levels and (later) leaderboards. Two build flavors from one source with compile-time code/plugin isolation. |
+| Text / localization | Icon/number-driven in play | Only localized in-game strings are Frank's rotating quips. Vault/level HUD/controls use icons only. Store/legal/platform text is translated separately. |
 
 ### 3.1 Godot version and Play Games compatibility
 
@@ -158,8 +164,10 @@ Godot is cross-platform, so publishing this game on Steam for PC is a relatively
 | `Action` | Dispatch `vehicleId`. |
 | `Event` | Presentation-neutral fact: `vehicle_dispatched`, `tourist_boarded`, `slot_refilled`, `vehicle_departed`, `outcome_changed`. Auto-finish events may be emitted by the `auto_finish` helper using the same event types. |
 | `ActionResult` | `ok`, `stateAfter`, `events`, `outcome`. |
-| `SolveResult` | `winnable`, `witness`, optional exact/capped `solutionCount`, metrics. |
+| `SolveResult` | `winnable`, `witness`, optional next winning action (for Call Frank), optional exact/capped `solutionCount`, metrics. |
 | `LevelValidator` | Structural + corridor geometry + peeling validation + solver checks. |
+
+Vault state (`vaulted` flags, ordering, unlocks) and Frank hint bookkeeping (call count, score penalty, flagged runs, localized quips) live in the app/persistence layer, not in the core rules state. Frank's next-move query asks the solver for one winning legal dispatch from the current state; it never dispatches or alters `GameState`.
 
 ### 4.3 Game state and determinism
 
@@ -182,6 +190,7 @@ Core.auto_finish(level, state) -> ActionResult          # all remaining dispatch
 Core.apply_action(level, state, vehicle_id) -> ActionResult
 Core.resolve_dispatch(level, state, vehicle_id) -> ActionResult
 Solver.solve(level, state) -> SolveResult               # exact, memoised per level
+Solver.next_winning_action(level, state) -> {ok, vehicle_id, ...} | {ok: false}  # Call Frank; read-only
 Solver.count_solutions(level) -> SolutionCountResult    # offline / tests
 ```
 
@@ -230,7 +239,7 @@ The release plan is two editions built from the same repository:
 | Edition | Content | Online / leaderboards | Build ID (TBD) |
 | --- | --- | --- | --- |
 | **Free** | Fully playable complete game: tutorial + base level pack, all mechanics, themes when available | None. No leaderboard UI, code, SDK, game IDs or sync queue in the artifact | e.g. `eu.logophilia.operator` |
-| **Paid** | One-time purchase; free pack plus many additional level packs | Paid-only per-level leaderboards added later; server-validated | e.g. `eu.logophilia.operator.full` |
+| **Paid** | One-time purchase; free pack plus many additional level packs | Paid-only per-level leaderboards added later; server-validated | e.g. `eu.logophilia.operator.paid` |
 
 Both editions use the same rules, core, solver, level format and UI code. Free players get a complete, satisfying game with no ads, timers or upsell nags.
 
@@ -260,6 +269,41 @@ Both editions use the same rules, core, solver, level format and UI code. Free p
 - **Design guardrails:** the ink layer must preserve quick colour recognition (hue + luminance contrast); colour-blind/symbol themes use distinct icon shapes as the primary channel. Theme-specific renderers must still communicate vehicle type/capacity by consistent size cues. No raw emoji as gameplay-critical colour coding.
 - **Planned theme examples (post-v1):** high-contrast/symbol-only accessibility theme (first priority), Commodore 64-style 16-colour pastel pixel theme, ZX Spectrum-style 8-colour + bright theme, ASCII/Hack-style icon set, monochrome/e-ink style, and any user-friendly custom palette. The default theme stays clean and readable.
 - Base release ships the theme-token architecture, neutral tourist base + ink masks and the default theme. Additional full themes are content/art packs later; theme selection is icon-based (no text) and saved in settings.
+
+### 4.9 Vault (skip/archive) — included
+
+The Vault is the primary “skip this level for now” feature. It is an app-layer feature, not a game rule; the Vaulted level is abandoned, not won.
+
+- **Icon:** a large **bank-vault-door** icon/button, visible on the level screen (when READY) and on the fail overlay. It is iconic and needs no text.
+- **Action:** tapping the Vault button while READY (or from the fail overlay) plays a short comic animation of **all tourists being comically sucked into the vault** (vault door opens, vacuum/suction effect removes queue and waiting-row tourists), then leaves the level. No score, no win, no solved mark, no leaderboard entry, no hint/courier flags carried from the abandoned run.
+- **State:** set `vaulted = true` for the level. Vaulting is only for unsolved levels; it is not a loss and not a completion. The associated run is discarded (no mid-level state saved).
+- **Main progression:** vaulted levels are never offered automatically again: level select/auto-advance skips them. Vaulting the current level must make the next non-vaulted level available even if the level order normally unlocks sequentially; keep `unlocked`, `solved` and `vaulted` as separate concepts. If every remaining level is vaulted, the main path simply has no next level; the Vault remains accessible.
+- **Vault screen:** reached from a vault/archive icon (with a badge/count) on the main/level-select screen. It lists only vaulted levels. Tapping one plays it normally (no special penalty). Winning marks it solved and removes it from the Vault; quitting/leaving without a win leaves it vaulted. Solved levels never live in the Vault.
+- **No text:** vault icon + suction animation + Vault screen should be self-explanatory; a first-time bounce/suck animation can demonstrate the button when available.
+- **Persistence:** store vaulted level IDs in the local save (see section 7.1); migrated with save schema versions. Available in both free and paid editions; free/paid level pack separation is unaffected.
+- **No interaction with rules/solver/scoring:** no core events, no witness changes, no score, no earning-credit increments, no global rank. Do not allow vaulting during RESOLVING/AUTO_FINISHING; ignore/defer input until READY or fail overlay is available.
+
+### 4.10 Call Frank (next-move hint) and deferred courier
+
+#### 4.10.1 Call Frank — included, score-penalised
+
+- **Availability/UI:** a phone/Frank icon on the level screen while READY (and optionally on the fail overlay to retry from the start after confirmation, but never mid-cascade). Tap calls Frank.
+- **What he does:** ask `Solver.next_winning_action(level, state)` for **one legal winning next move from the current state**. Frank never auto-plays, never chooses a move for the future, and never shows a stored ideal path from the start. If the state is winnable, the solver returns a winning vehicle ID; Frank pops up an **angry Frank face** with a short localized quip (rotating list, see below) and highlights **that garage vehicle** with a glow/unique highlight/vibration (theme-safe, not colour-only). The player still taps the bus. The highlight disappears after the move, input, or a short timeout if desired; only the tap dispatches.
+- **If no winning move exists:** state is already doomed; Frank has nothing to offer (no highlight, no successful-call charge; the early-doom overlay handles the loss). Do not suggest a losing move.
+- **Quips:** short localized text phrases, e.g. “I'm busy”, “You again”, “Did your operator license expire?”. Maintain a small string table (e.g. `data/i18n/frank_quips.csv` or engine translation keys) with English originals; these are the only planned in-game prose strings, so the in-game localisation scope is tiny. Frank's face/angry expression is the visual; the quip is flavour. Do not add other prose.
+- **Scoring/leaderboard:** every successful call increments the run's hint count and marks the run `assisted = true`; final score is reduced (see section 9.2), never below zero. Hinted scores rank strictly below clean scores on leaderboards; keep clean and hinted bests separate locally. No winning move = no hint count, no penalty.
+- **Timer/agency:** the hidden timer is not paused by Frank; the quip/highlight is informational. The player may call Frank again on a later READY state; each successful call costs another penalty. Frank is available in both editions (leaderboard separation matters in paid); free edition applies the same local score penalty.
+- **Solver work:** `next_winning_action` needs an actual winning action, not just a boolean. The exact solver already searched for winnability/early doom; reuse its cache/memo to extract a winning move. If large levels use a precomputed losing-state-only lookup for early doom, hints need either an on-device solver, a precomputed winning policy/action table, or must be disabled/handled for those levels — decide during Milestone 3/4 packaging with measurements; do not ship a fake or losing hint.
+
+#### 4.10.2 Clearing courier — deferred, not scheduled for v1
+
+- The earlier wildcard/Joker/courier ideas are intentionally **not** part of v1. A call-in courier that simply removes waiting tourists makes unfilled bus seats impossible to fill under the current rule “all vehicles must depart full” (total seats exceed remaining tourists), so it breaks solvability rather than helping it.
+- If revisited later, it needs a new `rulesVersion`:
+  - change the win condition to **“all tourists are in buses”** (courier-served tourists count as in a bus), so leftover empty seats/unused garage buses do not block a win; without a courier, clean play stays equivalent because total seats = total tourists;
+  - specify exactly what the courier removes (whole waiting row vs capacity), when slots refill, whether a cascade follows, and when it can be called;
+  - update solver terminal states, witness length, solution count/metrics and auto-finish semantics;
+  - still account for the fact that buses only depart when full: removing tourists can cause a blocking bus to stay unfilled and jam parking, so a courier call is not automatically a guaranteed rescue (exact solver/early doom still required).
+- This is intentionally deferred. The Vault covers skipping; Frank covers next-move help; no courier work belongs in Milestones 1–6 (or 7 unless prioritised later).
 
 ---
 
@@ -316,12 +360,23 @@ Detailed unit tests must cover at least:
 - A loss (immediate deadlock or early doom) lets the current cascade finish, shows the fail overlay only over the upper screen, leaves the waiting row/parking/garage visible and frozen, and does not auto-reset; only Restart resets.
 - Auto-finish overlaps remaining dispatches, plays the final cascade, stops accepting input and shows the win result; timer value is the trigger time.
 
-**Build flavors, themes and text-free checks**
+**Build flavors, themes and text/icon checks**
 - Free export contains no `src/paid/**`, paid pack IDs, leaderboard/Play Games resources, SDK libraries, endpoints or online secrets; scanning the artifact fails CI if any sentinel is found. Paid export contains them.
 - Free build has no config/flag that enables leaderboards; the no-op port is unused.
 - Theme/palette swap tests: same level, same actions and outcomes under default and test palettes; ink mask recolours only mask regions, not skin/base; logical colour IDs unchanged.
-- In-play UI contains no prose instructions/labels (icon/number only); tutorial and demo path can be completed without textual help.
+- In-play UI contains no prose instructions/labels except the Frank quip table; icon/number-only controls, tutorial and demo path can be completed without textual help. Quip strings are localized and kept out of core/level data.
 - Demo mode plays a stored witness/level to completion without changing save progress/scores; input can leave demo at any time.
+
+**Vault and Frank meta-feature tests**
+- Vaulting a level marks `vaulted=true`, not `solved`, abandons the run with no score/leaderboard/earning entry, and never auto-offers that level again.
+- Vaulting the current level makes the next non-vaulted level available regardless of sequential unlocking; vaulting every level leaves Vault accessible with no crash.
+- A vaulted level appears only in the Vault screen; winning it there marks it solved and removes it from the Vault; quitting keeps it vaulted.
+- Vaulting is disabled/ignored during RESOLVING/AUTO_FINISHING; app background/back/restart after vaulting behaves correctly; vault state persists across app restarts and save migrations.
+- `next_winning_action(state)` returns a legal dispatch that leads to a winnable state whenever `Solver.solve(state).winnable` is true, and returns no move when it is false; brute-force oracle agrees on tiny levels.
+- Frank call on a winnable state increments hint count, marks run hinted, applies score penalty, and highlights the returned garage bus only (no auto-dispatch, no state change, timer unaffected).
+- Frank call on a doomed state returns no highlight and charges no hint/score (early-doom overlay still functions).
+- Hinted scores are strictly below any clean score for the same level, never negative; clean and hinted bests are kept separately; leaderboards rank clean above hinted.
+- Frank quips rotate from the localized table, no duplicate/quip if not desired; angry face + highlight animation works on every theme without relying on colour alone.
 
 ---
 
@@ -335,7 +390,7 @@ From top to bottom:
 2. **Waiting row:** `W` single-tourist slots, horizontal; empty slots visibly vacant. This area visually connects queues to parking.
 3. **Parking area:** `P` bays (4–7), parked vehicles, loading/boarding animation. May be arranged in one or two rows if one row cannot give long vehicles enough length on a phone; decide in layout spike.
 4. **Garage:** the chaotic Rush Hour-style area, using as much screen real estate as useful. There is no fixed exit lane or target spot; an unblocked vehicle drives straight off-screen along a clear exit corridor, disappears, and reappears in parking. Blocked vehicles get the bump-and-shake feedback on tap; unblocked ones are subtly highlighted. No counts.
-5. **Minimal HUD:** icon-only back and sound controls; no running timer, counts, score or text during play.
+5. **Minimal HUD:** icon-only back, sound, **Vault** and **Call Frank** controls; no running timer, counts, score or prose during play (Frank's quips are the only text and appear only when called).
 
 When the level is small, empty vertical space is fine; do not stretch vehicles into unreadable shapes. Layout uses anchors/safe-area insets so tall phones and notches work. Later hard levels may have 20–30 vehicles; garage density and touch-target size then become the limiting layout factors and must be tested before accepting such levels.
 
@@ -358,7 +413,7 @@ When the level is small, empty vertical space is fine; do not stretch vehicles i
 - **Ink-mask art:** tourists share one neutral base + colourable ink masks; only masks are tinted by the tourist's logical colour. Vehicles likewise use neutral body art tinted by ink plus theme icon overlays. This reduces artwork and package size and makes themes cheap.
 - No raw emoji for gameplay-critical colour coding; custom art later. Emoji-style faces may inspire tourist characters.
 - No annoyed expressions in v1; tourist idle animation can be subtle (blink, sway) and purely cosmetic.
-- **Text-free:** the in-play UI uses symbols and numbers only; no written instructions, labels or localised prose. Settings/back/restart/win/fail are icon-based.
+- **Icon-driven, one text exception:** the in-play UI uses symbols and numbers; settings/back/restart/win/fail/Vault/level select are icon-based. Frank's angry-face quips are short localized jokes and the only planned in-game prose.
 
 ### 6.3 Animation and input lock
 
@@ -378,18 +433,39 @@ When the level is small, empty vertical space is fine; do not stretch vehicles i
 - Never let tweens or animation callbacks change state. Restart while resolving should either be disabled or safely kill the animation queue before rebuilding the board.
 - No mid-cascade skip input; no queueing extra dispatches.
 
-### 6.4 Outcome presentation and text-free onboarding
+### 6.4 Outcome presentation and icon-driven onboarding
 
-- **No prose in gameplay:** win, fail, back-confirm, settings, level select, theme picker and tutorial cues use icons/numbers/colour only. No in-game localisation is required. Store/legal/platform-owned text lives outside the game.
-- **Win:** all vehicles gone; icon-based result panel shows time, base score, multiplier, total and best-score badge; controls: Next Level (when available), Restart, Back. First win unlocks the next level.
-- **Fail overlay (immediate deadlock and early doom):** compact icon-based fail notice over the upper part of the screen while the final board stays visible and frozen; Restart is primary and Back remains available. No score. Use a distinct visual/audio accent for "parking jammed" versus "no way to finish from here" without revealing hidden queue details. Never auto-reset; the player studies the board as long as desired, then restarts when ready.
+- **In-play copy:** win, fail, back-confirm, settings, level select, Vault and tutorial cues use icons/numbers/colour only. Frank's quips are the sole localized in-game prose; store/legal/platform-owned text lives outside the game.
+- **Win:** all vehicles gone; icon-based result panel shows time, base score, multiplier, total and best-score badge; controls: Next Level (when available), Restart, Back. First clean win unlocks the next level as usual. A hinted win shows a small Frank/assisted badge on the result and records the hinted best separately.
+- **Fail overlay (immediate deadlock and early doom):** compact icon-based fail notice over the upper part of the screen while the final board stays visible and frozen; Restart, Back and **Vault** are available. No score. Use a distinct visual/audio accent for "parking jammed" versus "no way to finish from here" without revealing hidden queue details. Never auto-reset; the player studies the board as long as desired, then restarts or vaults when ready. A Frank icon may also appear for a fresh attempt/hint but only when READY.
 - **Auto-finish:** no extra prompt; overlapped dispatch animation, final cascade and then the normal win panel.
 - **Back confirm:** icon-only dialog (cancel/back arrow versus forfeit/exit icon) warning that the current run is lost. Timer pauses while it is open; cancelling resumes.
 - **Tutorial through play + demo mode:** tutorial levels introduce one mechanic at a time without words. An optional demo/attract mode can auto-play a level from its initial state using a stored solver witness or live solver; it shows the loop to a new player, ignores gameplay taps (except a clear exit), loops or returns to menu, and never writes progress or scores. A demo entry icon can appear on the title/tutorial screens.
 
-### 6.5 Audio (polish phase)
+### 6.5 Vault UX (skip/archive)
 
-- Short, non-fatiguing cues: dispatch putter, boarding blip (pitch rises with cascade length), departure chime, invalid tap thud, win jingle, deadlock tone. No continuous engine noise.
+- **Button:** a large bank-vault-door icon on the level screen (READY only) and on the fail overlay. No text label.
+- **On tap:** vault door swings open, a comic vacuum/suction pulls all tourists (queue columns and waiting row) into the vault with squash/stretch/hair-flutter effects; the level exits with a short transition. Garage buses can stay/slide away or simple fade; focus is the tourist suction.
+- **Aftermath:** toast-free; the vault icon on the level select may bounce and its badge increments. The vaulted level is skipped by auto-advance and never offered automatically again. No score, stars, solved mark, leaderboard entry, hint count or earning credit. The run is discarded.
+- **Vault screen:** bank-vault interior/grid of vaulted level cards; tap a card to play it normally. Solving removes it from the Vault and marks it solved; leaving without solving keeps it there. No special penalty in the Vault.
+- **Progression:** vaulting must make the next non-vaulted level reachable. The main level list hides vaulted levels; the Vault icon/count is always reachable when at least one level is vaulted (or always visible, dimmed when empty). If all levels are vaulted, main path shows an empty/complete-for-now state with Vault still accessible.
+- **Animation/interaction:** disabled/ignored during RESOLVING/AUTO_FINISHING and when the current level has already been won (not applicable). Vaulting from fail overlay is allowed once animations have finished and the overlay is showing.
+- **Zero text:** iconography + comic animation carries meaning; optional first-use bounce on the vault door can hint at interactivity. No confirmation dialog is required because the level remains playable from the Vault; a quick reversible animation is enough.
+
+### 6.6 Call Frank UX (next-move hint)
+
+- **Button:** a phone/Frank-face icon on the level screen (READY only; optionally on fail overlay only as part of restarting and asking for a hint, never during cascades).
+- **On tap:** call `Solver.next_winning_action`.
+  - If a winning move exists: increment hint count for the run, mark it hinted/applies penalty, show the **angry Frank face** with a rotating short localized quip (examples: “I'm busy”, “You again”, “Did your operator license expire?”), and highlight the garage bus to tap with a pulse/glow/unique highlight + optional vibration. The player must still tap; after a short timeout/next input the highlight may fade. No auto-dispatch, no sequence preview, no state change.
+  - If no winning move exists: no highlight and no hint charge; Frank may show an angry/neutral quip or simply no result, and early-doom remains authoritative.
+- **Timer/agency:** hidden timer keeps running; only the player's tap dispatches. Frank can be called again later; each successful call adds penalty.
+- **Scoring:** hinted runs have a small Frank/assisted badge on result and leaderboards; see section 9.2. Clean scores always rank above hinted scores; hinted score floors at zero.
+- **Quips/localization:** store quips in the translation/string table with English originals; they are the only in-game prose requiring localisation. Keep the list short and playful; example quips above. An angry Frank face is the visual anchor; no instructions or tutorial text from Frank.
+- **Themes:** highlight must work on every theme and not rely on hue alone (outline pulse + vibration/icon marker); Frank icon/face can be restyled per theme later, but default Frank art ships in v1.
+
+### 6.7 Audio (polish phase)
+
+- Short, non-fatiguing cues: dispatch putter, boarding blip (pitch rises with cascade length), departure chime, invalid tap thud, win jingle, deadlock tone, vault suction/whoosh and Frank phone/grunt. No continuous engine noise.
 - Master / SFX / music toggles in settings; settings saved locally. Audio must never gate input; animations resolve on logic events regardless of sound.
 - Haptics optional later.
 
@@ -408,10 +484,23 @@ When the level is small, empty vertical space is fine; do not stretch vehicles i
   "levels": {
     "tutorial-01": {
       "solved": true,
+      "solvedClean": true,
+      "vaulted": false,
       "bestScore": 1234,
+      "bestCleanScore": 1234,
+      "bestHintedScore": null,
       "rulesVersion": 1,
       "scoreVersion": 1,
       "updatedAt": "2026-12-24T12:00:00Z"
+    },
+    "easy-004": {
+      "solved": false,
+      "solvedClean": false,
+      "vaulted": true,
+      "bestScore": null,
+      "bestCleanScore": null,
+      "bestHintedScore": null,
+      "updatedAt": "2026-12-24T12:05:00Z"
     }
   },
   "pendingLeaderboardScores": []
@@ -420,9 +509,10 @@ When the level is small, empty vertical space is fine; do not stretch vehicles i
 
 - Write atomically: write `save.json.tmp`, fsync/close, replace `save.json`, keep a backup. On load failure, fall back to backup or start clean without crashing.
 - Never store mid-level state. Restart/forfeit leaves saved results untouched.
-- Update a level record only on win; keep the higher score. Keep solved status independent from score.
-- `pendingLeaderboardScores` and any sync fields belong to the **paid** build only; the free build omits the queue, URLs, IDs and related code. Local solved/best-score records exist in both editions.
-- Save version migrations should be small pure functions with tests.
+- A **win** (clean or hinted) sets `solved = true` and updates `bestScore`; keep `bestCleanScore` and `bestHintedScore` separate so hinted runs never overwrite clean bests. Frank hint calls are not persisted individually beyond the resulting flagged score; the run's hint count/penalty is computed on the result screen. `solvedClean` is true only for unassisted wins.
+- **Vaulting:** sets `vaulted = true` without setting `solved`; discards any best/score for that abandoned run. Vaulting an unsolved level leaves `bestScore` empty unless it was solved before (solved levels are not vaulted). On winning a vaulted level, set `solved = true` and `vaulted = false`. Auto-advance/unlocking skips `vaulted` levels and treats vaulting as progression past that level; persisted `unlocked` state may be derived from `solved OR vaulted` for prior levels.
+- `pendingLeaderboardScores` and any sync fields belong to the **paid** build only; the free build omits the queue, URLs, IDs and related code. Local solved/vaulted/best-score records exist in both editions.
+- Save version migrations should be small pure functions with tests (including `vaulted`, `solvedClean`, clean/hinted bests).
 
 ### 7.2 Input and Android lifecycle
 
@@ -497,9 +587,16 @@ Properties:
 
 **Difficulty inputs (draft):** winning first moves, losing first moves, solution count (capped), forced states, trap states, colours, vehicle count (up to 20–30 on later hard tiers), average capacity, parking pressure `P`, waiting width `W`, queue pattern complexity, cascade length, auto-finish frequency, and hidden-tail dependence. Combine with playtest results; do not let one metric define difficulty. A level that mostly auto-finishes is not hard.
 
-**Hidden-information fairness:** the solver uses the real feed. For easier tiers, prefer levels where early decisions remain winning across plausible next feed extensions or have many winning first moves; avoid "guess the unseen colour" traps. Expert levels may be tighter and require retries/memorisation. No hints in v1.
+**Hidden-information fairness:** the solver uses the real feed. For easier tiers, prefer levels where early decisions remain winning across plausible next feed extensions or have many winning first moves; avoid "guess the unseen colour" traps. Expert levels may be tighter and require retries/memorisation. Call Frank (score-penalised next-move hints) is available when stuck; no free hints. The Vault is always available for skipping.
 
 **Analysis tooling (optional but useful):** batch reports of solution counts, branches, forced/trap state maps, and per-level search node counts; a debug "show blockers/unblocked" overlay; replay-from-witness for QA.
+
+### 8.6 Next-move hints (Call Frank)
+
+- `Solver.next_winning_action(level, state)` returns one legal dispatch that leads to a winnable state whenever `solve(state).winnable` is true; null otherwise. It is read-only and must agree with full search/oracle tests.
+- It uses the same exact solver/memo cache as early-doom checking; after every action the run-level cache already knows child winnability, so extracting the first winning child is cheap. If no cached result exists, run the search on demand (same latency budget as early doom; benchmark on device). If the packaging strategy for large levels uses only precomputed losing-state hashes, hints need an additional winning action/policy lookup or on-device search; otherwise Frank is unavailable on those levels (or they are excluded from such packaging). Decide with Milestone 3–4 measurements. Never show a hint that has not been proven winning.
+- Hints do not alter solver offline witness generation, level validation, solution counts or schema. Runtime hint calls only increment a UI/score counter and mark the run hinted; they do not mutate `GameState` until the player taps the highlighted bus.
+- Frank can be called repeatedly on later READY states; each successful call costs another penalty. Calling on a doomed state returns no move and charges nothing.
 
 ---
 
@@ -520,14 +617,17 @@ Exact thresholds are tuned via solver reports + playtests. “More colours” is
 Contract (frozen):
 - base score from pre-calculated difficulty and tourists served;
 - speed multiplier 5–20%;
-- no score on loss; no visible timer during play; score breakdown on result screen;
-- auto-finish stops the timer at trigger; auto-play animation time never affects score.
+- no score on loss or after Vaulting; no visible timer during play; score breakdown on result screen;
+- auto-finish stops the timer at trigger; auto-play animation time never affects score;
+- **Call Frank:** every successful hint call applies a score penalty and marks the run as hinted/assisted; hinted scores never go below zero; on leaderboards, every clean score ranks above every hinted score for the same level;
+- Vaulting a level produces no score, no assisted flag and no leaderboard entry; it is not a win.
 
 Draft tuning to test:
 - `base = tierBase[tier] * contentScale(N) + featureBonus`, tuned so levels in a similar tier are comparable but not identical.
-- Time multiplier from 1.00 to 1.20 using per-level par and slow thresholds from playtests; never below 1.00.
-- Round final score to integer; store `rulesVersion`, `scoreVersion`, `levelId`, `score`. No need to store factor breakdown.
-- Per-level leaderboards make cross-level score comparability irrelevant; keep each board scoped to one level version. Leaderboards are paid-only when introduced.
+- `cleanScore = round(base × timeMultiplier)`; time multiplier 1.00–1.20 from per-level par/slow thresholds, never below 1.00.
+- `finalScore = floor(cleanScore × hintMultiplier^hintCalls)` for hinted runs, with `hintMultiplier` tuned below 1 (initial proposal `0.5`). One hint then caps the score at `0.6 × base`, strictly below the minimum clean score `1.0 × base`; repeated hints decay toward 0 and never go negative.
+- Store `rulesVersion`, `scoreVersion`, `levelId`, `score`, `assisted` flag. Clean and hinted bests are stored locally; no per-factor breakdown is needed.
+- Leaderboards are paid-only when introduced and scoped to one level version. Clean entries rank above hinted entries (ideally filter/separate hinted entries; at minimum tie-break clean first and never allow a hinted score to outrank a clean one). Vaulted levels never appear on a leaderboard until actually solved.
 
 ### 9.3 Content volume
 
@@ -567,7 +667,10 @@ Draft tuning to test:
 - Rapid multi-touch during cascade; double-tap same vehicle; taps on blocked/full states trigger the right bump/parking-full feedback and never change state/timer.
 - Loss (deadlock and early doom): in-progress cascade finishes, compact fail notice appears over the upper screen, waiting row/parking/garage remain visible and frozen, no auto-reset, Restart resets, Back leaves.
 - Auto-finish: triggered when expected, overlapped dispatch animation plays, final cascade wins, timer stops at trigger time; doesn't trigger when any garage vehicle is blocked, parking lacks room or garage is empty.
-- Zero-text comprehension: a first-time player can learn from tutorial levels and/or demo mode with no prose; icon-only controls are unambiguous.
+- Icon-driven comprehension: a first-time player can learn from tutorial levels and/or demo mode with no prose; icon-only controls are unambiguous. Frank is the only source of in-game text and only appears when called.
+- **Vault flow:** vault button on READY/fail overlay; bank-vault-door icon + comic tourist suction animation; level disappears from auto-advance and appears in Vault; next non-vaulted level unlocks; vaulted level not solved/no score/no leaderboard entry; replay from Vault; win removes it from Vault; vaulting disabled during cascades; vault count/badge works; all-vaulted state doesn't crash; survives restart.
+- **Call Frank flow:** Frank button while READY; angry Frank face + short localized quip; exact garage bus highlighted (glow/outline/vibration, not colour-only); player taps the highlighted bus; no auto-dispatch; no winning move means no highlight and no hint charge; repeat calls add penalty; timer unaffected; highlighted bus is actually a winning move (oracle/QA); highlighted result fits on screen with many buses.
+- **Hint scoring:** hinted result shows Frank/assisted badge; hinted score ≤ clean score, floor 0; clean and hinted bests stored separately; leaderboard ranking clean above hinted.
 - Demo mode: plays automatically, exit works, no progress/score saved.
 - Phone sizes 9:16, 9:19.5, 9:21; notch/punch-hole; gesture navigation. High-density garage layouts (up to 20–30 vehicles) remain tappable/readable.
 - Low-end device frame pacing, cold start, app size, battery (no continuous heavy effects); solver latency on hard/large levels.
@@ -594,10 +697,16 @@ Draft tuning to test:
 | Cascade animations too long or confusing | Medium | Medium | Resolve logically first; short timings; accelerate long cascades; event-order visual clarity (source bus→tourist→slot→refill); playtest. |
 | Long/tall vehicles (long bus 16, double-decker 24) unreadable or not fitting bays | Medium | Medium | Prototype layout and silhouettes early; use 2-row bay layout if needed; calibrate capacity set (4/8/12/16 vs adding 24) on real phone; drop double-decker if unreadable. |
 | Difficulty based on raw solution count is misleading | Medium | Medium | Use multiple solver metrics + human playtests; account for auto-finish frequency; tier thresholds revisited after data. |
-| Hidden-info gotchas create frustrating expert levels | Medium | Medium | Constrain game design: few expert levels, intentional uniqueness, keep hidden-info-dependent traps out of easy/medium; no hints. |
+| Hidden-info gotchas create frustrating expert levels | Medium | Medium | Constrain game design: few expert levels, intentional uniqueness, keep hidden-info-dependent traps out of easy/medium; Call Frank at score penalty and Vault skip are available. |
 | Free edition leaks paid/leaderboard code or is bypassable | Medium | Medium | Physically exclude paid dirs/packs/plugins/IDs from free export; CI artifact scan; no runtime switch; server-side entitlement/score validation for real bragging rights; accept residual client-tamper limits. |
 | Paid-only leaderboard integrity / free players polluting ranks | Medium | Medium | Limit submission/UI to paid builds; validate paid entitlement and score replays server-side; custom backend preferred over client-only Play Games scores. |
-| Zero-text UX is unclear to new players | Medium | Medium | Tutorial-through-play, bump feedback, optional solver-driven demo mode, icon usability tests, no prose; playtest with first-time players. |
+| Icon-driven UX is unclear to new players | Medium | Medium | Tutorial-through-play, bump feedback, optional solver-driven demo mode, Vault suction animation, icon usability tests; Frank quips are the only prose; playtest with first-time players. |
+| Vault icon is unclear or tapped accidentally | Medium | Medium | Unmistakable bank-vault-door icon + comic suction animation + Vault screen; reversible because vaulted levels remain playable; no destructive loss; first-use bounce hint without text. |
+| Vault breaks unlocking/progression or save | Medium | High | Treat `solved`, `vaulted` and unlocked state separately; vaulting skips current level for progression; tests for sequential/auto-next, all-vaulted, migration and restart. |
+| Frank returns a wrong/losing move or is too slow | Low | High | `next_winning_action` derived from the same exact solver/cache as early doom and oracle-tested; never guess; measure latency; disable on packaging formats that cannot support proven hints. |
+| Frank highlight unclear or mistaken for auto-play | Medium | Medium | Glow/outline/vibration on exact garage bus, theme-safe (not hue-only), player tap still required; tutorial/demo shows it once; tests on dense garage layouts. |
+| Hinted runs outrank clean runs or go negative | Medium | High | Multiplicative hint penalty, zero floor, flagged `assisted` runs, clean-before-hinted leaderboard ordering/filter; clean and hinted bests stored separately. |
+| Frank quips/localization creep | Low | Low | Tiny rotating quip table only; no instructions/tutorial text from Frank; store/legal text outside game; other UI stays icon/number-only. |
 | Auto-finish triggers wrongly or confuses scoring | Low | Medium | Formula tests (garage non-empty, all unblocked, free bays ≥ garage count); reject initial auto-finish levels; timer stops at trigger; compare with solver oracle. |
 | Loss overlay hides the board or resets too fast | Low | Medium | Anchor compact fail notice to upper screen only; freeze board; no auto-reset; manual QA for both deadlock and early doom. |
 | Play Games plugin/engine compatibility, Console friction or client-only score spoofing | Medium | Low (later) | Offline-first core; signed-AAB spike before paid leaderboard commitment; pin engine/plugin; custom backend for server validation if needed. |
@@ -621,7 +730,8 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 **Deliverables**
 - Git repository initialized and pushed to <https://github.com/SimStim/Operator>.
 - README, `.gitignore`, `GAME_RULES.md`, `LEVEL_FORMAT.md`, `IMPLEMENTATION_PLAN.md`.
-- Design-review revision: exit-corridor geometry, auto-finish, loss-board preservation, text-free/demo plan, themes/ink pipeline, 20–30 vehicle ceiling, tourist-operation vehicle names, free/paid edition isolation, Steam path.
+- Design-review revision: exit-corridor geometry, auto-finish, loss-board preservation, icon-driven/demo plan, themes/ink pipeline, 20–30 vehicle ceiling, tourist-operation vehicle names, free/paid edition isolation, Steam path.
+- Plan v1.2 additions: Vault skip/archive, Call Frank next-move hints (score penalty, quips, garage highlight), deferred clearing courier, AGENT.md/emulator orientation.
 
 **Exit criteria**
 - Rules reflect agreed priorities: fewest remaining seats first, oldest parked tie-break, sequential input-locked cascade, exit-only corridor garage, exact early doom, auto-finish, no undo/recall, no mid-level save, losses never auto-reset.
@@ -632,8 +742,8 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 **Deliverables**
 - Godot project skeleton, pinned engine version, GDScript style baseline.
 - `src/core/` implementation of LevelDef, GameState, feed builder, corridor/peeling validation, legal actions, resolver, events, outcomes, `can_auto_finish` / `auto_finish`.
-- `tools/` headless validator, solver, witness replay, example runner.
-- `tests/` unit/scenario/oracle tests from section 5 (including corridor geometry, peeling, auto-finish).
+- `tools/` headless validator, solver (including `next_winning_action` for Call Frank), witness replay, example runner.
+- `tests/` unit/scenario/oracle tests from section 5 (including corridor geometry, peeling, auto-finish, next-winning-action oracle checks).
 - Initial illustrative level file converted to validated JSON with witness and solution count.
 - `docs/DECISIONS.md` only if new binding decisions emerge; otherwise rules stay unchanged.
 
@@ -641,7 +751,7 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 - All core tests pass; brute-force oracle agrees on tiny cases; witness replay (single-dispatch semantics) wins.
 - Corridor derivation, peeling invariant and initial-auto-finish rejection validated.
 - `can_auto_finish`/`auto_finish` tests pass and agree with solver oracle.
-- Exact solver returns winnable, witness, count and metrics on the sample level.
+- Exact solver returns winnable, witness, count and metrics on the sample level; `next_winning_action` returns a proven winning dispatch or null and passes oracle tests.
 - Early-doom latency measured on desktop and rough state counts reported; no UI required.
 
 ### Milestone 2 — Single-level grey-box prototype with all mechanics
@@ -687,7 +797,8 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 - Offline generator + validator (corridor geometry + peeling + auto-finish rejection) + exact solution counter + verifier integrated in CI.
 - 15–25 hand-checked/generated levels across tutorial/easy/medium/hard tiers; pack index; free/paid manifests scaffolded.
 - Level select screen (icon-only); local solved/best-score list; Next Level flow.
-- Scale measurements for 20–30-vehicle candidates: state counts, solve latency, memory, UI density; documented per-tier vehicle ceilings.
+- **Vault feature:** Vault button on level screen/fail overlay, comic tourist-suction animation, vaulted flag in save, Vault screen listing vaulted levels, auto-next/unlocking skips vaulted levels, replay-from-Vault/solve removes from Vault; zero-text bank-vault-door icon.
+- Scale measurements for 20–30-vehicle candidates: state counts, solve latency, memory, UI density; documented per-tier vehicle ceilings; hint-policy packaging feasibility for large levels.
 - Difficulty report; capacity, `W`, `P` and vehicle-count budgets revisited with data.
 - CI workflow running tests + level verification + artifact scan dry run.
 
@@ -695,6 +806,7 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 - Every level has witness, hash, solution count/metrics, and passes CI replay and validators.
 - Difficulty ramp reviewed by human playtests; no unsolvable/invariant-breaking/trivially-auto-finish level.
 - Removing a witness or corrupting a level fails CI; over-budget levels are rejected by the generator.
+- Vault skip/archive flow works end to end: vaulting skips auto-advance, unlocking continues, save/reload preserves state, Vault replay and solve-removal work; zero text needed.
 
 ### Milestone 5 — Presentation, scoring and content build-out
 
@@ -702,13 +814,15 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 - Final art direction and production assets: neutral tourist base + ink masks, vehicle bodies/ink tokens, queue/tourist slots, parking, garage, background, icons, overlays.
 - Default theme fully implemented on the theme-token architecture (full alternate themes remain post-v1).
 - Final short animations (including bump/shake, parking-full cue, garage exit/reappear, auto-finish, fail overlay), audio cues and icon-only settings; optional haptics.
-- Scoring formula finalised (`scoreVersion = 1`), icon/number result breakdown, best-score handling; auto-finish timer semantics locked.
-- Tutorial-through-play levels, optional solver-driven demo mode and gentle difficulty curve; zero in-play text.
+- **Call Frank feature:** phone/Frank button (READY only), solver `next_winning_action` highlight on the exact garage bus (theme-safe glow/outline/vibration), angry Frank face with rotating localized quip table, no-charge/no-highlight when doomed, repeat-call handling, hint-assisted result badge, clean-above-hinted scoring/leaderboard ordering, zero floor. Default angry Frank art and highlight animations.
+- Scoring formula finalised (`scoreVersion = 1`), icon/number result breakdown, best-score handling (clean/hinted separate); auto-finish timer and hint-penalty semantics locked.
+- Tutorial-through-play levels, optional solver-driven demo mode and gentle difficulty curve; icon/number-only in play except Frank's localized quips.
 - Expand to 50–100+ verified levels across tiers, including larger 20–30-vehicle levels only where solver and fun budgets pass.
-- Broader playtests: first-time comprehension without words, fun, time-per-level, frustration, demo-mode usefulness.
+- Broader playtests: first-time comprehension without prose (tutorial/demo), Vault discoverability, Frank usefulness/irritation balance, fun, time-per-level, frustration, demo-mode usefulness.
 
 **Exit criteria**
-- New players complete tutorial/easy with no prose instructions and no external explanation; demo mode teaches the loop; measured average session works for commuting.
+- New players complete tutorial/easy without prose instructions and with no external explanation; demo mode teaches the loop; Vault and Frank icons are understood; measured average session works for commuting.
+- Frank always highlights a proven winning bus or refuses without charge; hinted scores never outrank clean scores or go negative; Vault progression/save flows work.
 - All levels pass CI; content reviewed for visual/corridor consistency and fun.
 - No major visual/audio/feel defects on reference devices.
 
@@ -716,7 +830,7 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 
 **Deliverables**
 - Final app title, two package IDs (free and paid), launcher/adaptive icons, splash, store listings and screenshots.
-- Free edition: complete base game pack only; paid edition: extra level packs; both built from the same source via release build script.
+- Free edition: complete base game pack only; paid edition: extra level packs; both built from the same source via release build script, both containing Vault and Call Frank with their scoring/assisted rules.
 - Signed free and paid release AABs; Play Console internal/closed testing; target API/policy compliance; CI artifact scan verifies free build contains no paid/online sentinels.
 - Final QA sweep across device matrix; crash/lifecycle checks; performance/size verification; install both editions side by side.
 - Privacy posture: offline, no ads/analytics SDKs. Paid-only leaderboards may follow in Milestone 7; no Play Games/networking code in either launch artifact unless that feature ships.
@@ -734,6 +848,8 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 4. **Tourist expressions / cosmetic polish:** annoyance reactions driven by dispatch count, not real-time pressure; still no gameplay effect.
 5. **More level packs** with new queue patterns/corridor topologies/vehicle mixes, including further 20–30-vehicle hard/expert content; any gameplay change bumps rules version and revalidates.
 
+Not scheduled: the clearing/wildcard courier (section 4.10.2). It would be a new rules version with a changed win condition, not a drop-in feature; Vault + Frank cover skipping and stuck-help for v1.
+
 ---
 
 ## 13. Decision log
@@ -746,17 +862,17 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 | D-004 | Garages are exit-only; vehicles exit along straight-line corridors to allowed screen edges; unblocked iff at least one corridor is clear; peeling invariant replaces sole reliance on DAG acyclicity. | Accepted (revised 2026-12-24) |
 | D-005 | Boarding eligibility: parked, free seat, matching colour waiting. Pick fewest remaining seats; tie-break oldest parked; board one tourist, refill immediately, depart when full, re-scan. | Accepted (updated from oldest-first-only) |
 | D-006 | Cascades are strictly sequential; player input is locked during resolution and animation. Logic resolves before animation. | Accepted |
-| D-007 | No undo, recall, hints, cheats, special vehicles or decoys. Unlimited restart only. | Accepted |
+| D-007 | No undo, recall, cheats, auto-playing hints, special vehicles or decoys. Unlimited restart. Frank is a manual highlight-only hint meta feature (D-026); Vault is a skip/archive meta feature (D-025). | Accepted (revised 2026-12-24) |
 | D-008 | Lose immediately when no legal dispatch remains; additionally end early only on exact solver proof of no winning continuation. Check auto-finish before early-doom solving. | Accepted |
 | D-009 | `sum(capacities) = total tourists` and per-colour capacity = per-colour tourists; win = all vehicles departed. | Accepted |
 | D-010 | No timer display during play; timer starts on first legal dispatch; stops at win/loss or auto-finish trigger; speed contributes only 5–20% multiplier; failed runs no score. | Accepted (updated 2026-12-24) |
-| D-011 | No mid-level save; back button confirms forfeit; save local solved/best scores + settings; leaderboard sync queue only in paid build. | Accepted |
+| D-011 | No mid-level save; back button confirms forfeit; save local solved/vaulted flags, clean/hinted best scores + settings; Vaulting discards the run with no score; leaderboard sync queue only in paid build. | Accepted (revised 2026-12-24) |
 | D-012 | Full themes are post-v1: colour-blind/symbol-only accessibility theme, C64-style 16-colour pixel theme, ZX Spectrum-style 8-colour + bright theme, ASCII/Hack-style icon set; colour IDs stay theme-independent. Neutral base + ink masks for tourists/vehicles from day 1. Tourist expressions remain post-v1. | Accepted (revised 2026-12-24) |
 | D-013 | Two editions from one source: Free (fully playable base game) and Paid (one-time purchase: many more levels + later paid-only leaderboards). No ads, consumables, subscriptions or boosters. Free build physically excludes paid-only code/packs/plugins/IDs and CI scans artifacts; server validation handles real leaderboard/entitlement integrity later. | Accepted (replaces earlier no-monetisation note) |
 | D-014 | Vehicle types/capacities are data: provisional car 4, minibus 8, coaster 12, long bus 16, double-decker 24; parking bays 4–7 band; exact values/number of types tuned with solver/playtest. "School bus" naming removed. | Accepted as tuning area (revised) |
-| D-015 | Exact scoring formula and tier thresholds deferred to Milestone 5; auto-finish stops timer at trigger and never penalises score. | Open (tuning) |
+| D-015 | Exact scoring formula and tier thresholds deferred to Milestone 5; auto-finish stops timer at trigger and never penalises score; every successful Call Frank hint applies a multiplicative score penalty, hints mark the run `assisted`, hinted score floors at zero, clean scores always outrank hinted scores; Vaulting scores nothing. | Open (tuning; penalty principle accepted 2026-12-24) |
 | D-016 | Leaderboard backend: Play Games plugin vs custom backend deferred until compatibility spike in Milestone 3; paid-only; custom backend preferred for server validation/paid entitlement. | Open (later) |
-| D-017 | Zero in-play text/instructions; icon- and number-only UI; no in-game localisation needed. Tutorial-through-play plus optional solver-driven demo/attract mode. Store/legal text handled outside gameplay. | Accepted |
+| D-017 | Icon/number-only in-play UI with one deliberate text exception: Frank's short localized angry-face quips (rotating string table). Tutorial-through-play plus optional solver-driven demo/attract mode; store/legal/platform text outside gameplay. | Accepted (revised 2026-12-24) |
 | D-018 | Auto-finish obvious-win shortcut: non-empty garage, every remaining garage vehicle unblocked, free bays ≥ garage count → stop timer, auto-dispatch all, cascade to win. Initial states must not auto-finish. | Accepted |
 | D-019 | Loss UX: let cascade finish; compact fail overlay over upper screen; waiting row, parking and garage remain visible/frozen; no auto-reset; only explicit Restart resets. | Accepted |
 | D-020 | Vehicle-count ceiling is not hard-coded; start small, later/harder levels may reach 20–30 vehicles, gated by solver performance, UI density and fun measurements. | Accepted |
@@ -764,14 +880,19 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 | D-022 | Garage has no fixed exit gate/target spot; dispatched vehicles drive off-screen along a clear exit corridor and reappear in parking; route between not shown. | Accepted |
 | D-023 | PC/Steam is a later paid-edition target using Godot desktop exports + GodotSteam (Windows/Linux first; Steam Deck-friendly; Steam demo can use the free pack). | Accepted |
 | D-024 | Theme/ink architecture: neutral tourist/vehicle art tinted via ink masks and theme palette tokens; no whole-sprite tint that colours skin/hair; full theme renderers are later. | Accepted |
+| D-025 | **Vault** definitely included: bank-vault-door icon; tap plays comic tourist-suction-into-vault animation; marks level `vaulted` (not solved, no score/leaderboard/earning), skips it in auto-advance/unlocking, never offers it automatically again; Vault screen lists vaulted levels for replay; win from Vault marks solved/removes from Vault. No core rule/solver changes. | Accepted |
+| D-026 | **Call Frank** included: on-demand next-move hint from exact solver at current state; angry Frank face + short localized quip from small rotating table (the only in-game prose); highlights the garage bus to tap with glow/outline/vibration; no auto-dispatch; no winning move = no highlight and no charge; each successful call applies score penalty, marks run hinted, floor zero; clean scores rank above hinted; available in both editions. | Accepted |
+| D-027 | Clearing/wildcard courier deferred, not in v1. If ever adopted, it requires a new `rulesVersion` changing the win condition to “all tourists are in buses”, solver/witness/solution/auto-finish updates, and an explicit courier removal/refill rule; removing tourists alone can still jam parking because buses only depart when full. | Deferred |
+| D-028 | Add `AGENT.md` orientation for future sessions (plus `AGENTS.md` pointer) covering authority order, rule invariants, Vault/Frank/courier status, repo state, and Android emulator startup from the shared `medium_phone_36` AVD; emulator is shared, GUI detached start, never wipe. | Accepted |
 
 ---
 
 ## 14. Immediate next actions
 
-1. Review and confirm this revised plan/rules (especially exit-corridor authoring defaults, auto-finish condition, loss overlay UX and free/paid edition boundaries).
+1. Start the implementation in a fresh session: read `AGENT.md`, `README.md`, `docs/GAME_RULES.md`, `docs/LEVEL_FORMAT.md` and this plan; then proceed with Milestone 1.
 2. Create the Godot project skeleton pinned to a chosen Godot 4.x version.
 3. Implement `LevelDef` (corridors/exitPaths), feed construction, `GameState`, `legal_actions`, `blocked_feedback`, `can_auto_finish`/`auto_finish`, `resolve_dispatch`, outcomes and the event list.
-4. Implement the headless solver: winnable, witness, exact/capped solution count, metrics.
+4. Implement the headless solver: winnable, witness, `next_winning_action`, exact/capped solution count, metrics.
 5. Implement the validator (corridor geometry + peeling + initial-auto-finish check) and tests; convert the illustrative example into a validated prototype level.
 6. Build the grey-box single-level screen with bump feedback, auto-finish, loss overlay preserving the board, and run the Milestone 2 manual/automated test pass.
+7. Add Vault and Call Frank in Milestones 4–5 as specified; keep the clearing courier out of v1.

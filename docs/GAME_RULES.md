@@ -1,6 +1,6 @@
 # Operator — Game Rules v1
 
-**Status:** frozen for the first prototype (`rulesVersion = 1`). Pre-implementation revision 2026-12-24 adds exit-corridor clarification, auto-finish, loss-board preservation and the text-free UX goal. No implementation or levels existed before this revision.
+**Status:** frozen for the first prototype (`rulesVersion = 1`). Pre-implementation revision 2026-12-24 adds exit-corridor clarification, auto-finish, loss-board preservation and the icon-driven UX goal. A later 2026-12-24 revision records the Vault and Frank hint meta features and defers the clearing courier; core gameplay rules are unchanged. No implementation or levels existed before these revisions.
 
 These rules are the single source of truth for the game, the solver, the level validator and the level generator. Any change to a rule after implementation starts requires a new `rulesVersion` and a full re-solve and re-verification of every level. The implementation must not contain a second, informal copy of these rules.
 
@@ -100,7 +100,7 @@ A blocked vehicle or a dispatch when parking is full is not a legal action and d
 
 The first legal dispatch starts the level timer. The timer runs until the level reaches a terminal outcome (win, auto-finish trigger, immediate deadlock loss or early doom loss).
 
-There is no separate "load" or "unload" action, no recall, no undo and no hint action.
+There is no separate core "load", "unload", recall or undo action. The optional Frank hint meta feature (section 12) does not change this: it only highlights a legal garage vehicle for the player to tap; it never dispatches or auto-plays.
 
 ---
 
@@ -159,7 +159,7 @@ When the player taps a vehicle that cannot be dispatched, the presentation layer
 
 ---
 
-## 5. Waiting row, queues and text-free presentation
+## 5. Waiting row, queues and icon-driven presentation
 
 - Each waiting slot contains zero or one tourist.
 - A tourist may wait in any slot; slot position does not affect matching or boarding.
@@ -167,7 +167,8 @@ When the player taps a vehicle that cannot be dispatched, the presentation layer
 - Vertical queues display the not-yet-drawn feed tourists grouped by their source queue. The front tourist of each queue is nearest the waiting row. When a tourist is drawn, that queue visually shifts toward the waiting row and deeper tourists are revealed.
 - There is no separate "hidden queue" mechanic. The feed stream is fixed; the top of the queues simply limits what the player can see ahead.
 - The HUD never shows exact tourist counts, seat counts, queue lengths or bus counts. Levels never contain decoy vehicles.
-- **Text-free intent:** the in-play interface uses icons, numbers and visual feedback rather than instructions or labels. Reading rules is taught by tutorial levels and an optional auto-playing demo mode (section 6.6). Store, legal and platform text is outside the game rules and may be localised separately.
+- **Icon-driven intent:** the in-play interface uses icons, numbers and visual feedback rather than instructions or labels. Reading rules is taught by tutorial levels and an optional auto-playing demo mode (section 6.6), plus the Vault/ Frank meta features (section 12).
+- **One text exception:** Frank's angry-face quips (section 12.2) are short localized text jokes and the only planned in-game prose. Store, legal and platform text is outside the game rules and may be localized separately.
 - **Feedback explains blocks:** tapping a blocked vehicle uses section 4.4 so the player can see which vehicle is in the way without text.
 
 ---
@@ -315,11 +316,12 @@ The exact formula is deliberately tuned later, but the contract is fixed now:
 
 The following are intentionally not part of gameplay rules version 1:
 
-- Undo, hints, cheats, boosters, extra "special delivery" vehicles or any paid solution.
+- Undo, cheats, boosters, extra "special delivery" vehicles or any paid solution.
 - Recall or early departure of a parked vehicle.
 - Mid-level save/resume.
 - Online leaderboards, accounts, cloud sync or any network requirement (later; leaderboards are planned as a paid-edition feature).
 - Ads, consumable purchases, subscriptions or pay-to-win mechanics. The planned free/paid **editions** share these rules; paid edition content and leaderboard gating are app/build-layer concerns covered in the implementation plan, not core gameplay rules.
+- The deferred clearing-courier idea (rule-changing; not in rules v1). If ever adopted, it requires changing the win condition to "all tourists are in buses" (a new `rulesVersion`) and updating solver, witness and auto-finish semantics; see section 12.3.
 - Full themes and alternate renderers: colour-blind/symbol-only accessibility themes, Commodore 64-style 16-colour pixel theme, ZX Spectrum-style 8-colour + bright theme, ASCII/Hack-style icon theme, and other palettes. Logical colour IDs and theme mapping are kept separate from day one so these can be added later.
 - Cosmetic tourist facial expressions and annoyance animations.
 - Landscape orientation, tablet-specific layouts, and PC/Steam/other platform builds in v1. Desktop/Steam is a later target using the same rules core.
@@ -344,3 +346,32 @@ A level is accepted into the game only if all checks pass under `rulesVersion`:
 - [ ] At least one winning solution exists; the stored witness replays to a win through the exact game rules.
 - [ ] The solver's stored solution count and difficulty metrics match a fresh computation.
 - [ ] The level's `rulesVersion` and `contentHash` match the current solver and engine.
+
+---
+
+## 12. Meta features (outside core rules)
+
+These are planned app-layer features. They do not change `rulesVersion = 1`; they alter progression, hints and scoring only.
+
+### 12.1 Vault (skip/archive) — definitely included
+
+- A Vault button (bank-vault-door icon) on the level screen and fail overlay lets the player mark the current level as **vaulted**.
+- Tapping it plays a comic animation of the tourists being sucked into the vault; the run is abandoned with no score, no win, no assisted/courier flags and no leaderboard entry.
+- A vaulted level is **not solved** and is never offered again in normal play/auto-advance. Vaulting skips it for progression (the next non-vaulted level becomes available).
+- Vaulted levels live in a separate **Vault** screen. The player can replay them at will; winning there marks the level solved normally and removes it from the Vault.
+- No prose is needed; the vault-door icon, suction animation and Vault screen carry the meaning. No core solver or level changes.
+
+### 12.2 Call Frank (next-move hint) — included, score-penalised
+
+- A hint button (phone/angry-Frank icon) can be tapped while the board is READY.
+- The exact solver computes **one legal winning next move from the current state**. Frank never auto-plays the level; he highlights the garage vehicle to tap (glow/unique highlight/vibration, theme-safe) and leaves the tap to the player.
+- If the current state has no winning move, Frank cannot help: return no highlight and do not charge a hint (the early-doom overlay still applies).
+- Each successful call raises an angry Frank face with a short localized quip from a rotating list, e.g. “I'm busy”, “You again”, “Did your operator license expire?”. These quips are the only planned in-game text and are localized.
+- Each successful call applies a score penalty and marks the run as hint-assisted. Clean scores always rank above hinted scores on leaderboards; hinted scores never go below zero. Exact penalty factor is tuned in Milestone 5.
+- Available in both editions; leaderboard separation matters in the paid edition. No level or core-rule changes; solver must expose a next-winning-action query. A hint call never dispatches, changes state or pauses the hidden timer.
+
+### 12.3 Clearing courier — deferred, not in v1
+
+- Calling a wildcard courier to remove waiting tourists is **not** part of rules v1.
+- If revisited later, it requires a new `rulesVersion` with the win condition changed to “all tourists are in buses” (so unused/partially filled buses do not block a win), plus solver, witness, auto-finish and count checks, and a fully specified courier boarding/refill rule. It is not a no-rule-change feature.
+- The Vault is the primary skip mechanism; Frank covers next-move help; no courier work is planned for the first release.

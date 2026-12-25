@@ -32,7 +32,7 @@
 | `schemaVersion` | int | yes | Format version; `1` for this draft. |
 | `rulesVersion` | int | yes | Gameplay rules version; `1` for the frozen v1 rules. |
 | `id` | string | yes | Stable lowercase kebab-case level ID. |
-| `title` | string | yes | Internal/debug title for editors, packs and QA. The in-play UI is text-free; not shown during play. |
+| `title` | string | yes | Internal/debug title for editors, packs and QA. The in-play UI is icon/number-only except Frank's localized quips; the level title is not shown during play. |
 | `tier` | string | yes | `tutorial`, `easy`, `medium`, `hard` or `expert`. |
 | `colors` | string[] | yes | Logical colour IDs used in this level, in canonical order. |
 | `feed` | object | yes | Queue definitions and feed pattern. |
