@@ -14,6 +14,7 @@ const Rules = preload("res://src/core/rules.gd")
 const Core = preload("res://src/core/core.gd")
 const Solver = preload("res://src/core/solver.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
+const TouristToken = preload("res://src/presentation/tourist_token.gd")
 
 const SCENE_PATH: String = "res://src/presentation/level_screen.tscn"
 const APP_SCENE_PATH: String = "res://src/presentation/app_root.tscn"
@@ -83,7 +84,8 @@ func _wait_ui_idle(screen: Control, max_frames: int = 400) -> int:
 	var frames: int = 0
 	while frames < max_frames:
 		if screen.mode != UI.RESOLVING and screen.mode != UI.AUTO_FINISHING \
-				and not screen._feedback_busy and not screen._dispatch_processing:
+				and not screen._feedback_busy and not screen._dispatch_processing \
+				and screen._departing_vehicles.is_empty() and screen._arrivals_in_flight == 0:
 			return frames
 		await process_frame
 		frames += 1
@@ -181,6 +183,7 @@ func _initialize() -> void:
 	await _test_all_vaulted_select()
 	await _test_call_frank_and_scoring()
 	await _test_audio_and_coverage()
+	await _test_continuous_boarding_and_road_clear()
 	await _test_demo_mode()
 	await _test_randomized_taps()
 	if t.failures.is_empty():
@@ -1036,6 +1039,43 @@ func _test_audio_and_coverage() -> void:
 	t.eq(bool(screen.save_store.get_settings().get("music", true)), false, "music toggle saved")
 	screen._handle_pointer(screen.overlay_view._settings_close_center())
 	t.eq(screen.mode, UI.READY, "settings closes after audio test")
+	await _free_screen(screen)
+
+
+func _test_continuous_boarding_and_road_clear() -> void:
+	var screen = await _spawn_screen(Callable(), true)
+	var level = screen.level
+	# Reach the pre-auto-finish state instantly, then switch to animated playback.
+	for vid in ["v0", "v1", "v2", "v4"]:
+		await screen.request_dispatch(vid)
+	t.eq(screen.mode, UI.READY, "continuous-boarding setup reaches READY")
+	screen.instant_animations = false
+	screen.animation_speed_scale = 1.5
+	screen.request_dispatch("v5")
+	var saw_departure: bool = false
+	var saw_boarding_while_departing: bool = false
+	var saw_visible_departing_bus: bool = false
+	var frames: int = 0
+	while frames < 900 and screen.mode != UI.WON:
+		if not screen._departing_vehicles.is_empty():
+			saw_departure = true
+			for vid2 in screen._departing_vehicles.keys():
+				var dv: Control = screen._vehicle_views.get(vid2)
+				if dv != null and dv.visible:
+					saw_visible_departing_bus = true
+			for child in screen.board_view.get_children():
+				if child is TouristToken:
+					saw_boarding_while_departing = true
+		await process_frame
+		frames += 1
+	t.check(saw_departure, "departure animation runs asynchronously")
+	t.check(saw_visible_departing_bus, "departing bus stays visible while driving off")
+	t.check(saw_boarding_while_departing, "tourist boarding continues while a full bus drives off")
+	await _wait_ui_idle(screen, 1200)
+	t.eq(screen.mode, UI.WON, "continuous boarding auto-finish reaches WON")
+	t.check(screen.state.is_won(), "continuous boarding final state won")
+	t.check(screen._departing_vehicles.is_empty(), "all departures cleared before win panel")
+	_assert_visual_sync(screen, "continuous boarding final")
 	await _free_screen(screen)
 
 
