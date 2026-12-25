@@ -17,12 +17,12 @@ The game is:
 
 ## Status
 
-Pre-production. The rules and implementation plan are revised and written; no game code exists yet.
+**Milestone 1 complete.** The pure deterministic core rules, corridor/peeling validator, exact solver (including `next_winning_action` for Call Frank), headless tests and one validated example level are implemented in Godot 4.8 / GDScript. Rules remain `rulesVersion = 1`; no rules changed. Presentation/UI is next (Milestone 2).
 
 | Document | Purpose |
 | --- | --- |
 | [docs/GAME_RULES.md](docs/GAME_RULES.md) | Frozen v1 gameplay rules, exit corridors, auto-finish, outcome handling and invariants |
-| [docs/LEVEL_FORMAT.md](docs/LEVEL_FORMAT.md) | Draft level data format, corridor geometry, validation rules and solver output |
+| [docs/LEVEL_FORMAT.md](docs/LEVEL_FORMAT.md) | v1 level data format, corridor geometry, validation rules and solver output |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Architecture, solver, UX, Vault/Frank, editions, themes, Steam path, milestones, testing and risks |
 | [AGENT.md](AGENT.md) | Quick orientation for future implementation sessions, including Android emulator instructions |
 
@@ -42,33 +42,36 @@ Pre-production. The rules and implementation plan are revised and written; no ga
 - **Levels:** every shipped level has an offline proof, a stored winning witness and solution statistics. Vehicle counts start small (a handful to a dozen) and may reach 20–30 on later hard levels, subject to solver and fun budgets.
 - **Later:** paid-only per-level online leaderboards, themes/skins (colour-blind/symbol-only, C64, ZX Spectrum, ASCII/Hack-style), cosmetic tourist expressions, PC/Steam port.
 
-## Repository layout (planned)
+## Repository layout
 
 ```text
 .
 ├── README.md
-├── AGENT.md               # quick orientation for future sessions (+ emulator instructions)
+├── AGENT.md               # quick orientation for future sessions + headless commands
 ├── AGENTS.md              # pointer to AGENT.md for tool auto-discovery
 ├── .gitignore
 ├── docs/
 │   ├── GAME_RULES.md
 │   ├── LEVEL_FORMAT.md
 │   └── IMPLEMENTATION_PLAN.md
-├── project.godot          # added in Milestone 1
+├── project.godot          # Godot 4.8 project skeleton
 ├── src/
-│   ├── core/              # pure rules, solver, validation (no Godot nodes)
-│   ├── presentation/      # scenes, animation, input locking
-│   ├── themes/            # palette/ink/renderer theme resources
-│   ├── paid/              # paid-edition-only modules; excluded from free exports
-│   └── app/               # save data, lifecycle, audio, navigation
+│   ├── core/              # pure rules, solver, validator, geometry (implemented; no nodes/time/floats/RNG)
+│   ├── presentation/      # planned: scenes, animation, input locking
+│   ├── themes/            # planned: palette/ink/renderer theme resources
+│   ├── paid/              # planned: paid-edition-only modules; excluded from free exports
+│   └── app/               # planned: save data, lifecycle, audio, navigation
 ├── data/
-│   ├── levels/            # verified level JSON files
-│   ├── packs/             # free/paid pack manifests
-│   └── themes/            # theme definitions (post-v1)
-├── tests/                 # headless core tests, replays, artifact checks
-├── tools/                 # solver/validator/generator/build scripts
+│   ├── vehicle_types.json # provisional vehicle type capacity table
+│   ├── levels/            # verified level JSON files (proto-example.json)
+│   ├── packs/             # planned: free/paid pack manifests
+│   └── themes/            # planned: theme definitions (post-v1)
+├── tests/                 # headless core tests + custom runner
+├── tools/                 # headless validator, solver/example runner, witness replay, proof updater
 └── build/                 # local exports, ignored
 ```
+
+Headless core tests: `godot --headless --path . --script res://tests/run_tests.gd` (Godot 4.8; see `AGENT.md` for validator/solver/replay commands).
 
 ## Remote
 

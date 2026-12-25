@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "types": {
+    "car": {
+      "capacity": 4
+    },
+    "minibus": {
+      "capacity": 8
+    },
+    "coaster": {
+      "capacity": 12
+    },
+    "long_bus": {
+      "capacity": 16
+    },
+    "double_decker": {
+      "capacity": 24
+    }
+  }
+}

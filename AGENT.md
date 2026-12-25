@@ -1,12 +1,12 @@
 # AGENT.md — Operator session orientation
 
-Read this first, then `README.md`, `docs/GAME_RULES.md`, `docs/LEVEL_FORMAT.md` and `docs/IMPLEMENTATION_PLAN.md`. For implementation work, start at Milestone 1 in the plan.
+Read this first, then `README.md`, `docs/GAME_RULES.md`, `docs/LEVEL_FORMAT.md` and `docs/IMPLEMENTATION_PLAN.md`. Milestone 1 is complete; for implementation work, continue at Milestone 2 in the plan.
 
 ## What this project is
 
 **Operator** (working title *Tour Operator*) is a portrait Android puzzle game built in **Godot 4.x / GDScript**: an exit-only Rush Hour-style garage, colour-matching vehicles and automatic boarding cascades. A PC/Steam release is a planned later target from the same source. The game is offline-first, deterministic, data-driven and solver-verified.
 
-**Current status (plan v1.2):** pre-production documentation only. There is no `project.godot`, no game code and no levels yet. The next step is Milestone 1 (pure core rules, validator, solver, tests).
+**Current status:** Milestone 1 complete. The repository has `project.godot` pinned to Godot 4.8, the pure deterministic rules core in `src/core/`, the corridor/peeling validator, the exact solver (including `next_winning_action` for Call Frank), headless tests, CLI tools and one validated example level (`data/levels/proto-example.json`). Rules remain `rulesVersion = 1`; no rules were changed. No presentation/UI yet — next is Milestone 2 (single-level grey-box prototype).
 
 ## Authority order
 
@@ -43,24 +43,54 @@ If a decision is changed after levels/code exist, bump `rulesVersion`, re-solve 
 ```text
 README.md                     project summary + key decisions
 AGENT.md / AGENTS.md          this orientation (AGENTS.md is a pointer for tool discovery)
+project.godot                 Godot 4.8 project skeleton
 docs/GAME_RULES.md            rules v1 + meta features (Vault, Frank, deferred courier)
-docs/LEVEL_FORMAT.md          draft schema/example/validation (exitPaths, peeling, auto-finish)
+docs/LEVEL_FORMAT.md          v1 schema/example/validation (garage grid, exitPaths, peeling, contentHash)
 docs/IMPLEMENTATION_PLAN.md   plan v1.2: architecture, UX, editions, themes, Steam, milestones, risks, decisions
-.gitignore                    ignores .idea, Godot/build outputs, keystores/secrets
+data/vehicle_types.json       provisional vehicle type capacity table (car 4, minibus 8, coaster 12, long_bus 16, double_decker 24)
+data/levels/proto-example.json validated illustrative level with witness, count, metrics and contentHash
+src/core/                     pure deterministic rules/solver/validator/geometry/feed (no scene nodes, time, floats or randomness)
+tests/                        custom headless test runner + unit/scenario/oracle/property tests
+tools/                        headless validator, solver/example runner, witness replay, proof updater
 ```
 
-- No game code/tests/levels yet. `data/`, `src/`, `tests/`, `tools/` shown in the README are planned.
+- Not yet implemented: `src/presentation/`, `src/themes/`, `src/paid/`, `src/app/`, level packs/generator, additional levels, UI/scenes, save/lifecycle. These are Milestones 2+.
 - Remote: <https://github.com/SimStim/Operator> (`main`).
 - Open tuning/open decisions: exact scoring formula/tier thresholds (D-015), leaderboard backend (D-016), exit-direction authoring defaults, `W`/`P`/vehicle capacity calibration, hint penalty factor.
 - Do not resurrect abandoned ideas without a decision: Joker tourist, in-garage wildcard bus, call-in clearing courier (deferred, D-027).
+- Milestone 1 format clarifications (documented in `docs/LEVEL_FORMAT.md`; no rule change): levels now require top-level `garage: {width, height}` for footprint bounds/corridor edges; `exitPaths[k]` aligns with `exitDirections[k]` with blocker arrays treated as sets; `contentHash` canonical field list is fixed; `vehicle_types.json` has a documented provisional schema. Vehicle IDs are unique non-empty strings; level IDs are lowercase kebab-case.
 
 ## Working agreements
 
-- Prefer small, typed, testable GDScript. Run headless Godot tests/validator/solver once the project exists; keep CLI/test commands documented here when created.
+- Prefer small, typed, testable GDScript. Run headless Godot tests/validator/solver; keep CLI/test commands documented here when created.
 - Update docs when behaviour/decisions change; keep `GAME_RULES.md`, `LEVEL_FORMAT.md` and `IMPLEMENTATION_PLAN.md` consistent. If the user changes a rule, bump `rulesVersion` and update validation/tests.
 - Never commit `.idea/`, `build/`, keystores, API keys, tokens or signing secrets. Never commit `export_presets.cfg` if it contains keystore passwords; inject secrets at build time.
 - Before release/build changes, verify the free-artifact scan and level verification in CI (see plan §4.7, §12).
 - Keep the Icon/number-only UI rule: no prose except Frank's localized quips; add new UI strings only when explicitly agreed.
+
+## Headless commands (Godot 4.8)
+
+Set `GODOT` to a Godot 4.8-stable binary (Godot is pinned via `project.godot` `config/features`). Run from the repository root:
+
+```sh
+# Core test suite (feed, corridors/peeling, rules, solver oracle, validator, property/fuzz)
+"$GODOT" --headless --path . --script res://tests/run_tests.gd
+
+# Validate every data/levels/*.json (structural + geometry + peeling + hash + proof replay + exact solver)
+"$GODOT" --headless --path . --script res://tools/validate_levels.gd
+"$GODOT" --headless --path . --script res://tools/validate_levels.gd -- data/levels/proto-example.json
+
+# Solve a level / print contentHash + solver proof + metrics + next winning action + timing
+"$GODOT" --headless --path . --script res://tools/solve_level.gd -- data/levels/proto-example.json
+
+# Replay a stored witness through runtime Core.apply_action (auto-finish/early-doom shortcuts disabled)
+"$GODOT" --headless --path . --script res://tools/replay_witness.gd -- data/levels/proto-example.json
+
+# Recompute contentHash + solver block and write them back (does not edit gameplay fields)
+"$GODOT" --headless --path . --script res://tools/update_level_proof.gd -- data/levels/proto-example.json
+```
+
+Core API: `src/core/core.gd` is the runtime facade (`apply_action`, `auto_finish`, `blocked_feedback`, `evaluate_outcome`, `can_auto_finish`, `legal_actions`); `src/core/rules.gd` holds the pure transitions and canonical key; `src/core/solver.gd` exposes exact `is_winnable`, `solve`, `witness`, `next_winning_action`, `count_solutions` and `collect_metrics` (static, optional shared cache via `Solver.new_cache()`; pass `{"solver_cache": cache}` to `Core.apply_action` for runtime early-doom/Frank reuse). `Core.apply_action` options `{auto_finish:false, early_doom:false}` are used for witness replay.
 
 ## Android emulator and SDK (shared with the user)
 

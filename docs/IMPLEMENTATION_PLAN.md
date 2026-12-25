@@ -2,7 +2,7 @@
 
 **Plan version:** 1.2 (2026-12-24) — adds Vault, Call Frank and deferred courier decisions
 **Rules version:** 1 (see [GAME_RULES.md](GAME_RULES.md))
-**Status:** pre-production; this document is the working plan for the first prototype and the route to release.
+**Status:** Milestone 1 complete (pure core rules, corridor/peeling validator, exact solver including `next_winning_action`, headless tests and validated example level). Next: Milestone 2 (single-level grey-box prototype). This document remains the working plan for the first prototype and the route to release.
 
 ---
 
@@ -737,7 +737,7 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 - Rules reflect agreed priorities: fewest remaining seats first, oldest parked tie-break, sequential input-locked cascade, exit-only corridor garage, exact early doom, auto-finish, no undo/recall, no mid-level save, losses never auto-reset.
 - No game code yet; next work is core.
 
-### Milestone 1 — Core rules, tests and solver (no UI)
+### Milestone 1 — Core rules, tests and solver (no UI) (done)
 
 **Deliverables**
 - Godot project skeleton, pinned engine version, GDScript style baseline.
@@ -753,6 +753,12 @@ Each milestone has explicit deliverables and exit criteria. Do not start content
 - `can_auto_finish`/`auto_finish` tests pass and agree with solver oracle.
 - Exact solver returns winnable, witness, count and metrics on the sample level; `next_winning_action` returns a proven winning dispatch or null and passes oracle tests.
 - Early-doom latency measured on desktop and rough state counts reported; no UI required.
+
+**Milestone 1 implementation record (2026-12-24):**
+- Godot pinned to 4.8 in `project.godot`; pure core in `src/core/`, headless tools in `tools/`, tests in `tests/`, provisional type table in `data/vehicle_types.json`, validated example in `data/levels/proto-example.json`.
+- Commands: `tests/run_tests.gd` (2077 checks across feed, corridors/peeling, rules, solver oracle, validator and deterministic property/fuzz tests), `tools/validate_levels.gd`, `tools/solve_level.gd`, `tools/replay_witness.gd`, `tools/update_level_proof.gd`.
+- Desktop measurement on the example: 5 reachable states, 11 exact metrics keys, 4 winnable/witness cache entries, full exact solve/count/metrics ~0.7 ms headless on the development machine (GDScript; representational only, not a device benchmark). Early doom/Frank use the same memoised `is_winnable`/`next_winning_action` cache.
+- Format clarifications discovered during implementation and recorded in `docs/LEVEL_FORMAT.md`: required top-level `garage` width/height for bounds/corridor edges, `exitPaths[k]` aligned with `exitDirections[k]` (blocker arrays compared as sets), canonical `contentHash` field list, and the provisional `vehicle_types.json` schema. `rulesVersion` remains 1; no rules changed.
 
 ### Milestone 2 — Single-level grey-box prototype with all mechanics
 
@@ -889,10 +895,8 @@ Not scheduled: the clearing/wildcard courier (section 4.10.2). It would be a new
 
 ## 14. Immediate next actions
 
-1. Start the implementation in a fresh session: read `AGENT.md`, `README.md`, `docs/GAME_RULES.md`, `docs/LEVEL_FORMAT.md` and this plan; then proceed with Milestone 1.
-2. Create the Godot project skeleton pinned to a chosen Godot 4.x version.
-3. Implement `LevelDef` (corridors/exitPaths), feed construction, `GameState`, `legal_actions`, `blocked_feedback`, `can_auto_finish`/`auto_finish`, `resolve_dispatch`, outcomes and the event list.
-4. Implement the headless solver: winnable, witness, `next_winning_action`, exact/capped solution count, metrics.
-5. Implement the validator (corridor geometry + peeling + initial-auto-finish check) and tests; convert the illustrative example into a validated prototype level.
-6. Build the grey-box single-level screen with bump feedback, auto-finish, loss overlay preserving the board, and run the Milestone 2 manual/automated test pass.
-7. Add Vault and Call Frank in Milestones 4–5 as specified; keep the clearing courier out of v1.
+1. Milestone 1 is complete: core rules, validator, exact solver, headless tests and validated example level are in the repository. Read `AGENT.md` and its headless commands before continuing.
+2. Proceed with Milestone 2: create the grey-box single-level screen using `Core`/`Solver`, replay `ActionResult` events, and implement tap dispatch, bump/shake and parking-full feedback.
+3. Add timer lifecycle, auto-finish overlapped presentation, upper-screen fail overlay preserving the frozen board, Restart and Back confirm.
+4. Use `Solver.next_winning_action` in the prototype/UI seam for Call Frank later (Milestones 4–5); keep Vault and Frank meta features out of core rules.
+5. Keep the clearing courier out of v1.

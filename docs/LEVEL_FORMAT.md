@@ -1,6 +1,6 @@
 # Operator — Level Data Format (draft v1)
 
-**Status:** draft tied to `schemaVersion = 1` and `rulesVersion = 1`. It will be finalised together with the Milestone 1 core module. Shipped levels are immutable data files; the game never generates or edits levels at runtime.
+**Status:** v1 format tied to `schemaVersion = 1` and `rulesVersion = 1`, finalised with the Milestone 1 core module. Shipped levels are immutable data files; the game never generates or edits levels at runtime. The validated illustrative level lives at `data/levels/proto-example.json`.
 
 ---
 
@@ -35,6 +35,7 @@
 | `title` | string | yes | Internal/debug title for editors, packs and QA. The in-play UI is icon/number-only except Frank's localized quips; the level title is not shown during play. |
 | `tier` | string | yes | `tutorial`, `easy`, `medium`, `hard` or `expert`. |
 | `colors` | string[] | yes | Logical colour IDs used in this level, in canonical order. |
+| `garage` | object | yes | Garage design grid dimensions: `{"width": int, "height": int}`, both positive. Footprints must lie inside this grid and exit corridors run to its edges. Added in Milestone 1 so out-of-bounds footprints and corridor extents are well-defined. |
 | `feed` | object | yes | Queue definitions and feed pattern. |
 | `waitingSlots` | int | yes | `W`, number of waiting slots. |
 | `parkingBays` | int | yes | `P`, number of parking bays. |
@@ -59,7 +60,7 @@ The feed stream is not stored in the shipped file; it is deterministically deriv
 | `type` | string | Vehicle type ID from `data/vehicle_types.json` (art + capacity class). |
 | `color` | string | Logical colour ID; must be listed in `colors`. |
 | `capacity` | int | Seats. Must equal the capacity for `type` in the type table. |
-| `exitPaths` | string[][] | One inner array per allowed exit corridor. Each inner array lists every garage vehicle whose footprint intersects that corridor. Empty inner array = initially clear corridor. See below. |
+| `exitPaths` | string[][] | One inner array per allowed exit corridor. Each inner array lists every garage vehicle whose footprint intersects that corridor. Empty inner array = initially clear corridor. `exitPaths[k]` corresponds to `exitDirections[k]`. See below. |
 | `layout` | object | Garage placement, dimensions and allowed exit directions for rendering, corridor derivation and the debug overlay. |
 
 **`exitPaths` semantics**
@@ -67,7 +68,9 @@ The feed stream is not stored in the shipped file; it is deterministically deriv
 - A vehicle is **unblocked** if at least one inner array contains no vehicle that is still in the garage.
 - If every allowed corridor has at least one remaining blocker, the vehicle is blocked.
 - A vehicle with one corridor has the classic "must wait for all listed blockers" behaviour; multiple corridors generalise to "any side clear".
-- `exitPaths` and `layout` must agree. A later tool derives `exitPaths` from footprints + exit directions; until then the validator recomputes the expected blockers from the layout and rejects mismatches.
+- `exitPaths` and `layout` must agree. The validator recomputes the expected blockers from the layout and rejects mismatches.
+- The order of IDs inside each blocker array is not gameplay-significant: the validator compares blocker sets while rejecting duplicates, self-references and unknown IDs. Tooling writes blockers in level vehicle order.
+- Geometry clarification: `left`/`right` corridors span the vehicle footprint's rows from the footprint edge to the garage grid edge; `up`/`down` corridors span its columns to the garage grid edge. Another footprint blocks the corridor iff it intersects any of those cells. Nearest-blocker feedback uses distance along the corridor; ties break by lowest corridor index (for blocked feedback) and lowest vehicle index (for equal-distance blockers).
 
 `layout` fields:
 
@@ -86,11 +89,11 @@ Authoring may allow all four directions ("any edge is a way out") or restrict a 
 | `solvedWithRulesVersion` | int | Rules version used for this proof. Must equal `rulesVersion`. |
 | `winnable` | bool | Must be `true` for every shipped level. |
 | `witness` | string[] | Full vehicle dispatch order that wins from the initial state under normal single-dispatch rules. Replayed by the engine in CI. |
-| `solutionCount` | string | Exact count of winning dispatch sequences as a decimal string, or a capped value when `solutionCountCapped` is true. |
+| `solutionCount` | string | Exact count of winning dispatch sequences as a decimal string, or the configured cap value when `solutionCountCapped` is true (default validation/tooling cap: `1000000`). |
 | `solutionCountCapped` | bool | True if counting stopped at the configured cap. |
 | `metrics` | object | Difficulty/search statistics from the exact solver. |
 
-Recommended `metrics` keys:
+Metrics keys (written by tooling; the validator requires every key below to be present and equal to a fresh recomputation; unknown extra keys are allowed):
 
 | Key | Meaning |
 | --- | --- |
@@ -108,11 +111,104 @@ Recommended `metrics` keys:
 
 `metrics` may grow in later schema versions; unknown extra keys are allowed.
 
+### 3.4 `data/vehicle_types.json` (provisional)
+
+Milestone 1 adds the provisional vehicle-type table:
+
+```json
+{
+  "schemaVersion": 1,
+  "rulesVersion": 1,
+  "id": "proto-example",
+  "title": "Proto Example",
+  "tier": "tutorial",
+  "colors": ["red", "blue", "green"],
+  "garage": { "width": 4, "height": 4 },
+  "feed": {
+    "pattern": [0, 1],
+    "queues": [
+      ["red", "blue", "red", "green", "red", "blue", "red", "green"],
+      ["red", "blue", "red", "green", "red", "blue", "red", "green"]
+    ]
+  },
+  "waitingSlots": 3,
+  "parkingBays": 4,
+  "vehicles": [
+    {
+      "id": "v0",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [[]],
+      "layout": { "x": 2, "y": 0, "width": 2, "height": 1, "exitDirections": ["up"] }
+    },
+    {
+      "id": "v1",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [["v0"]],
+      "layout": { "x": 2, "y": 1, "width": 2, "height": 1, "exitDirections": ["up"] }
+    },
+    {
+      "id": "v2",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [["v0", "v1"]],
+      "layout": { "x": 2, "y": 2, "width": 2, "height": 1, "exitDirections": ["up"] }
+    },
+    {
+      "id": "v3",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [["v0", "v1", "v2"]],
+      "layout": { "x": 2, "y": 3, "width": 2, "height": 1, "exitDirections": ["up"] }
+    }
+  ],
+  "contentHash": "2ba3280a7ef2df42ae83c9fe5d08ca81ac6a75f7fddf7796a683f7abc498994a",
+  "solver": {
+    "solvedWithRulesVersion": 1,
+    "winnable": true,
+    "witness": ["v0", "v1", "v2", "v3"],
+    "solutionCount": "1",
+    "solutionCountCapped": false,
+    "metrics": {
+      "legalFirstMoves": 1,
+      "winningFirstMoves": 1,
+      "losingFirstMoves": 0,
+      "reachableStates": 5,
+      "winningStates": 5,
+      "losingStates": 0,
+      "decisionStates": 4,
+      "forcedStates": 4,
+      "trapStates": 0,
+      "autoFinishStates": 1,
+      "maxSolutionDepth": 4
+    }
+  }
+}
+```
+
+The validator loads this table and requires each vehicle's `type` to exist and its `capacity` to match. Capacities remain tuning data (frozen in Milestone 3); changing one requires re-validating every affected level and updating its `contentHash`.
+
+### 3.5 `contentHash` canonicalisation
+
+`contentHash` is the SHA-256 hex digest (lowercase) of a canonical JSON string over gameplay-relevant data plus `rulesVersion`:
+
+- `rulesVersion`, `colors` (stored order), `garage.width`, `garage.height`
+- `feed.pattern`, `feed.queues`
+- `waitingSlots`, `parkingBays`
+- `vehicles` in file order, each with `id`, `type`, `color`, `capacity`, `exitPaths`, and `layout` (`x`, `y`, `width`, `height`, `exitDirections`)
+
+`id`, `title`, `tier`, `contentHash` and `solver` are excluded, so a title/ID-only edit leaves the hash unchanged while any gameplay data edit changes it. The implementation is `LevelDef.canonical_gameplay_json()` / `LevelDef.content_hash()`.
+
 ---
 
 ## 4. Illustrative example
 
-> This is a tiny hand-checked example for format discussion, not final content. It has not been through the real validator yet; hash fields are omitted until tooling exists.
+> This tiny hand-checked example is the validated Milestone 1 example (`data/levels/proto-example.json`), generated with `tools/update_level_proof.gd` and checked by `tools/validate_levels.gd`.
 
 ```json
 {
@@ -206,6 +302,7 @@ This example is intentionally trivial and has exactly one solution; real tutoria
 - `id` matches filename and ID pattern; `tier` is known.
 - `colors` has no duplicates; every colour used by a tourist or vehicle is listed and used at least once on both sides.
 - `feed.pattern` is non-empty; every index is in range; all queues are non-empty; feed stream length `N >= waitingSlots`.
+- `garage.width`/`garage.height` are positive; all footprints lie inside the garage grid.
 - `waitingSlots >= 1`; `parkingBays >= 1` and within the tier's configured band.
 - Vehicle IDs are unique; capacities are positive and match the type table.
 - Every vehicle has a non-empty `exitDirections` subset of `left/right/up/down`.
@@ -220,7 +317,7 @@ This example is intentionally trivial and has exactly one solution; real tutoria
 
 - Initial state is winnable under `rulesVersion`.
 - Stored `witness` is the full dispatch sequence; it is legal at every step and ends in a win under normal single-dispatch semantics. (The UI auto-finish shortcut is presentation automation and does not rewrite the witness.)
-- Recomputing `solutionCount` and `metrics` matches stored values (or reports a stale artefact).
+- Recomputing `contentHash` matches stored `contentHash`; `solutionCount`, `solutionCountCapped` and all required `metrics` keys match a fresh exact recomputation (or report a stale artefact).
 - If metrics are recorded, `losingStates > 0` for non-trivial levels; tutorial levels may have only forced moves.
 - `solvedWithRulesVersion == rulesVersion`.
 

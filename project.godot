@@ -1,0 +1,21 @@
+; Engine configuration file.
+; Operator is pinned to Godot 4.8 (GDScript, 2D Compatibility renderer).
+
+config_version=5
+
+[application]
+
+config/name="Operator"
+config/description="Tour Operator — deterministic exit-corridor bus puzzle"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+
+[debug]
+
+gdscript/warnings/untyped_declaration=1
+gdscript/warnings/unsafe_method_access=0
+gdscript/warnings/unsafe_property_access=0
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

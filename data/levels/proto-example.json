@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "rulesVersion": 1,
+  "id": "proto-example",
+  "title": "Proto Example",
+  "tier": "tutorial",
+  "colors": [
+    "red",
+    "blue",
+    "green"
+  ],
+  "garage": {
+    "width": 4,
+    "height": 4
+  },
+  "feed": {
+    "pattern": [
+      0,
+      1
+    ],
+    "queues": [
+      [
+        "red",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "blue",
+        "red",
+        "green"
+      ],
+      [
+        "red",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "blue",
+        "red",
+        "green"
+      ]
+    ]
+  },
+  "waitingSlots": 3,
+  "parkingBays": 4,
+  "vehicles": [
+    {
+      "id": "v0",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [
+        []
+      ],
+      "layout": {
+        "x": 2,
+        "y": 0,
+        "width": 2,
+        "height": 1,
+        "exitDirections": [
+          "up"
+        ]
+      }
+    },
+    {
+      "id": "v1",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        [
+          "v0"
+        ]
+      ],
+      "layout": {
+        "x": 2,
+        "y": 1,
+        "width": 2,
+        "height": 1,
+        "exitDirections": [
+          "up"
+        ]
+      }
+    },
+    {
+      "id": "v2",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        [
+          "v0",
+          "v1"
+        ]
+      ],
+      "layout": {
+        "x": 2,
+        "y": 2,
+        "width": 2,
+        "height": 1,
+        "exitDirections": [
+          "up"
+        ]
+      }
+    },
+    {
+      "id": "v3",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [
+        [
+          "v0",
+          "v1",
+          "v2"
+        ]
+      ],
+      "layout": {
+        "x": 2,
+        "y": 3,
+        "width": 2,
+        "height": 1,
+        "exitDirections": [
+          "up"
+        ]
+      }
+    }
+  ],
+  "contentHash": "2ba3280a7ef2df42ae83c9fe5d08ca81ac6a75f7fddf7796a683f7abc498994a",
+  "solver": {
+    "solvedWithRulesVersion": 1,
+    "winnable": true,
+    "witness": [
+      "v0",
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "solutionCount": "1",
+    "solutionCountCapped": false,
+    "metrics": {
+      "legalFirstMoves": 1,
+      "winningFirstMoves": 1,
+      "losingFirstMoves": 0,
+      "reachableStates": 5,
+      "winningStates": 5,
+      "losingStates": 0,
+      "decisionStates": 4,
+      "forcedStates": 4,
+      "trapStates": 0,
+      "autoFinishStates": 1,
+      "maxSolutionDepth": 4
+    }
+  }
+}
