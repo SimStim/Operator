@@ -1,0 +1,35 @@
+# IDE / local workspace
+.idea/
+*.iml
+.vscode/
+*.code-workspace
+
+# Godot
+.godot/
+export_presets.cfg
+*.translation
+android/build/
+*.apk
+*.aab
+*.apks
+*.idsig
+build/
+
+# Android / signing secrets
+local.properties
+*.keystore
+*.jks
+*.p12
+*.pem
+key.properties
+keystore.properties
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+*.tmp
+*.log
