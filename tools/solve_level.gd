@@ -8,7 +8,7 @@ const Rules = preload("res://src/core/rules.gd")
 const Solver = preload("res://src/core/solver.gd")
 
 const TYPES_PATH: String = "res://data/vehicle_types.json"
-const DEFAULT_LEVEL: String = "res://data/levels/proto-example.json"
+const DEFAULT_LEVEL: String = "res://data/levels/tutorial-01.json"
 
 
 func _initialize() -> void:

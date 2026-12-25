@@ -1,0 +1,441 @@
+{
+  "schemaVersion": 2,
+  "rulesVersion": 2,
+  "id": "medium-04",
+  "title": "Medium 04 — Block Burst Eighteen",
+  "tier": "medium",
+  "colors": [
+    "red",
+    "blue",
+    "green",
+    "yellow",
+    "purple"
+  ],
+  "garage": {
+    "width": 1100,
+    "height": 760
+  },
+  "feed": {
+    "pattern": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "queues": [
+      [
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "yellow",
+        "yellow",
+        "yellow",
+        "yellow"
+      ],
+      [
+        "yellow",
+        "yellow",
+        "yellow",
+        "yellow",
+        "yellow",
+        "yellow",
+        "yellow",
+        "yellow",
+        "purple",
+        "purple",
+        "purple",
+        "purple",
+        "purple",
+        "purple",
+        "purple",
+        "purple",
+        "purple",
+        "purple",
+        "purple",
+        "purple",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red"
+      ]
+    ]
+  },
+  "waitingSlots": 6,
+  "parkingBays": 4,
+  "vehicles": [
+    {
+      "id": "v0",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [],
+      "pose": {
+        "x": 117,
+        "y": 299,
+        "angle": 195,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v1",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v6",
+        "v7",
+        "v16"
+      ],
+      "pose": {
+        "x": 547,
+        "y": 263,
+        "angle": 345,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v2",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        "v0"
+      ],
+      "pose": {
+        "x": 209,
+        "y": 122,
+        "angle": 129,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v3",
+      "type": "car",
+      "color": "yellow",
+      "capacity": 4,
+      "exitPaths": [
+        "v9"
+      ],
+      "pose": {
+        "x": 302,
+        "y": 429,
+        "angle": 148,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v4",
+      "type": "car",
+      "color": "purple",
+      "capacity": 4,
+      "exitPaths": [
+        "v14"
+      ],
+      "pose": {
+        "x": 747,
+        "y": 464,
+        "angle": 122,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v5",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [
+        "v6",
+        "v7"
+      ],
+      "pose": {
+        "x": 985,
+        "y": 491,
+        "angle": 248,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v6",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [],
+      "pose": {
+        "x": 711,
+        "y": 139,
+        "angle": 292,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v7",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        "v16"
+      ],
+      "pose": {
+        "x": 787,
+        "y": 281,
+        "angle": 330,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v8",
+      "type": "car",
+      "color": "yellow",
+      "capacity": 4,
+      "exitPaths": [
+        "v2"
+      ],
+      "pose": {
+        "x": 247,
+        "y": 304,
+        "angle": 273,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v9",
+      "type": "car",
+      "color": "purple",
+      "capacity": 4,
+      "exitPaths": [
+        "v13"
+      ],
+      "pose": {
+        "x": 154,
+        "y": 461,
+        "angle": 81,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v10",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [],
+      "pose": {
+        "x": 754,
+        "y": 658,
+        "angle": 108,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v11",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v1",
+        "v4",
+        "v6",
+        "v7",
+        "v17"
+      ],
+      "pose": {
+        "x": 952,
+        "y": 615,
+        "angle": 230,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v12",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        "v2",
+        "v3",
+        "v8"
+      ],
+      "pose": {
+        "x": 444,
+        "y": 493,
+        "angle": 242,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v13",
+      "type": "car",
+      "color": "yellow",
+      "capacity": 4,
+      "exitPaths": [],
+      "pose": {
+        "x": 111,
+        "y": 696,
+        "angle": 190,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v14",
+      "type": "car",
+      "color": "purple",
+      "capacity": 4,
+      "exitPaths": [
+        "v1",
+        "v17"
+      ],
+      "pose": {
+        "x": 587,
+        "y": 516,
+        "angle": 269,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v15",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [
+        "v7",
+        "v12",
+        "v14",
+        "v16"
+      ],
+      "pose": {
+        "x": 320,
+        "y": 561,
+        "angle": 332,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v16",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v10"
+      ],
+      "pose": {
+        "x": 1009,
+        "y": 162,
+        "angle": 119,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v17",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        "v6"
+      ],
+      "pose": {
+        "x": 561,
+        "y": 111,
+        "angle": 331,
+        "length": 170,
+        "width": 75
+      }
+    }
+  ],
+  "contentHash": "946b76d2f3ef43d8b3405294303a576442a263cd54400312d7ecbd471d34360e",
+  "solver": {
+    "solvedWithRulesVersion": 2,
+    "winnable": true,
+    "witness": [
+      "v6",
+      "v10",
+      "v13",
+      "v9",
+      "v3",
+      "v16",
+      "v7",
+      "v1",
+      "v17",
+      "v14",
+      "v4",
+      "v0",
+      "v2",
+      "v5",
+      "v8",
+      "v11",
+      "v12",
+      "v15"
+    ],
+    "solutionCount": "27300",
+    "solutionCountCapped": false,
+    "metrics": {
+      "legalFirstMoves": 4,
+      "winningFirstMoves": 3,
+      "losingFirstMoves": 1,
+      "reachableStates": 1132,
+      "winningStates": 187,
+      "losingStates": 945,
+      "decisionStates": 186,
+      "forcedStates": 63,
+      "trapStates": 135,
+      "autoFinishStates": 11,
+      "maxSolutionDepth": 18
+    }
+  }
+}

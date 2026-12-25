@@ -1,6 +1,6 @@
 # Operator — Level Data Format v2
 
-**Status:** `schemaVersion = 2` tied to `rulesVersion = 2` (2026-12-25 oriented arbitrary-angle revision; format frozen in Milestone 3 on 2026-12-25). Shipped levels are immutable data files; the game never generates or edits levels at runtime. Validated levels live at `data/levels/proto-example.json` and `data/levels/prototype-01.json`. Frozen content bands: `waitingSlots` 2–7, `parkingBays` 4–7; frozen vehicle capacities: car 4, minibus 8, coaster 12, long bus 16, double-decker 24.
+**Status:** `schemaVersion = 2` tied to `rulesVersion = 2` (2026-12-25 oriented arbitrary-angle revision; format frozen in Milestone 3 on 2026-12-25). Shipped levels are immutable data files; the game never generates or edits levels at runtime. Validated levels live under `data/levels/` (Milestone 4 campaign: 18 verified levels across tutorial/easy/medium/hard, listed by `data/packs/free.json` and `data/packs/paid.json`). Frozen content bands: `waitingSlots` 2–7, `parkingBays` 4–7; frozen vehicle capacities: car 4, minibus 8, coaster 12, long bus 16, double-decker 24.
 
 ---
 
@@ -140,6 +140,7 @@ The validator loads this table and requires each vehicle's `type` to exist and i
 | `schemaVersion` | int | `1` for pack manifests. |
 | `id` | string | Stable pack ID (`free`, `paid`). |
 | `title` | string | Internal/store-facing pack title. |
+| `priority` | int | Optional active-pack priority (default `0`); the highest-priority manifest present in the artifact is active (free artifact ships only `free.json` priority 0; paid adds `paid.json` priority 10). |
 | `paidOnly` | bool | Optional; true only on paid-edition manifests. |
 | `levels` | string[] | Ordered level IDs; each must resolve to `data/levels/<id>.json`. |
 
@@ -160,14 +161,14 @@ Free artifacts bundle only `data/packs/free.json`; paid artifacts also bundle `d
 
 ## 4. Illustrative example
 
-This tiny hand-checked example is the validated Milestone 1 example migrated to schema/rules v2 (`data/levels/proto-example.json`), generated with `tools/update_level_proof.gd` and checked by `tools/validate_levels.gd`.
+This tiny hand-checked example is an illustrative schema/rules v2 level (the original M1/M2 laned prototype files were removed from the shipping set in M4 finalization; this JSON remains only as a format illustration), generated with `tools/update_level_proof.gd` and checked by `tools/validate_levels.gd`.
 
 ```json
 {
   "schemaVersion": 2,
   "rulesVersion": 2,
-  "id": "proto-example",
-  "title": "Proto Example",
+  "id": "example-level",
+  "title": "Example Level",
   "tier": "tutorial",
   "colors": [
     "red",
@@ -314,7 +315,7 @@ Feed produced by the example: `red, red, blue, blue, red, red, green, green, red
   - During `v3`'s dispatch (in a pure single-dispatch replay), `v3` and the already-parked `v2` are both eligible with 2 remaining seats; the tie goes to older `v2`. Once `v2` reaches 1 remaining seat, it has the fewest remaining and boards the next refilled tourist, fills and departs; `v3` then finishes and departs.
 - **Auto-finish in real UI play:** after `v2`'s cascade completes, `v0` and `v1` are gone from the garage and only unblocked `v3` remains with free parking space. The game stops the timer and automatically sends `v3` (overlapped exit animation), then plays the final cascade to a win. The stored witness remains the full four-dispatch sequence for solver validation.
 - The initial state does **not** satisfy auto-finish (three of four vehicles are blocked), so the example is valid.
-- The M2 prototype `data/levels/prototype-01.json` uses three angled lanes at `225°`, `45°` and `135°` in a `1000×700` garage, with the same 6-vehicle/3-colour gameplay graph as before; it has an early-doom branch `v0 → v3`, 85 reachable states and 30 winning sequences.
+- The original M2 laned prototype levels were removed from shipping in M4 finalization; test fixtures under `tests/fixtures/` retain the old gameplay graphs for unit/UI coverage using individually placed rotated poses.
 
 ---
 
@@ -328,6 +329,7 @@ Feed produced by the example: `red, red, blue, blue, red, red, green, green, red
 - `colors` has no duplicates; every colour used by a tourist or vehicle is listed and used at least once on both sides.
 - `feed.pattern` is non-empty; every index is in range; all queues are non-empty; feed stream length `N >= waitingSlots`.
 - `waitingSlots` in frozen band 2–7; `parkingBays` in frozen band 4–7. The validator enforces these content bounds by default; synthetic unit-test fixtures may pass `{"enforce_content_bounds": false}`. Recommended per-tier guidance (documented in `src/core/content_bounds.gd`): tutorial W 2–4 / P 4–5; easy W 3–5 / P 4–5; medium W 3–6 / P 4–6; hard W 4–6 / P 5–7; expert W 4–7 / P 5–7.
+- Tier reachable-state solver budgets are enforced by the validator/generator (`ContentBounds.TIER_MAX_REACHABLE_STATES`): tutorial 500, easy 3,000, medium 12,000, hard 40,000, expert 60,000. Over-budget levels are rejected offline and in CI; see `docs/M4_MEASUREMENTS.md` for scale ceilings.
 - Vehicle IDs are unique; capacities are positive and match the type table.
 - Every vehicle has a `pose` with integer `x`, `y`, `angle` in `0..359`, and positive integer `length`/`width`.
 - Each rotated footprint lies inside the garage rectangle; distinct footprints do not overlap or touch (separating-axis test on oriented rectangles).

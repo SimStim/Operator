@@ -9,6 +9,18 @@ const WAITING_SLOTS_MAX: int = 7
 const PARKING_BAYS_MIN: int = 4
 const PARKING_BAYS_MAX: int = 7
 
+## Per-tier exact-solver search budget (reachable canonical states). Generator
+## rejects over-budget candidates before solving; validator enforces it on
+## shipped levels. Larger 20-30 vehicle candidates need the fallback strategy
+## documented in docs/M4_MEASUREMENTS.md rather than these on-device budgets.
+const TIER_MAX_REACHABLE_STATES: Dictionary = {
+	"tutorial": 500,
+	"easy": 3000,
+	"medium": 12000,
+	"hard": 40000,
+	"expert": 60000,
+}
+
 ## Recommended per-tier design guidance (documented, not hard-rejected beyond
 ## the global bands above).
 const TIER_GUIDANCE: Dictionary = {
@@ -18,6 +30,10 @@ const TIER_GUIDANCE: Dictionary = {
 	"hard": {"waitingSlots": [4, 6], "parkingBays": [5, 7]},
 	"expert": {"waitingSlots": [4, 7], "parkingBays": [5, 7]},
 }
+
+
+static func max_reachable_states(tier: String) -> int:
+	return int(TIER_MAX_REACHABLE_STATES.get(tier, 12000))
 
 
 static func validate_level(level: RefCounted) -> Array[String]:

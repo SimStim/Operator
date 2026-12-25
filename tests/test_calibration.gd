@@ -149,7 +149,7 @@ static func run(t) -> void:
 			paid_pack = pack
 	t.check(pack_ids.has("free"), "free pack manifest present")
 	t.check(pack_ids.has("paid"), "paid pack manifest present in source tree")
-	t.check(not free_pack.is_empty() and bool(free_pack["levels"].has("prototype-01")), "free pack includes prototype-01")
+	t.check(not free_pack.is_empty() and bool(free_pack["levels"].has("tutorial-01")), "free pack includes tutorial-01")
 	t.check(not free_pack.is_empty() and not bool(free_pack.get("paidOnly", false)), "free pack not marked paidOnly")
 	t.check(not paid_pack.is_empty() and bool(paid_pack.get("paidOnly", false)), "paid pack marked paidOnly")
 	if not free_pack.is_empty() and not paid_pack.is_empty():
@@ -164,4 +164,4 @@ static func run(t) -> void:
 	# Free/base leaderboard port is a no-op with no backend capability.
 	var port = LeaderboardPort.new()
 	t.eq(port.is_available(), false, "base leaderboard port unavailable")
-	t.eq(port.submit_score("prototype-01", 1000, false), false, "base leaderboard port never submits")
+	t.eq(port.submit_score("tutorial-01", 1000, false), false, "base leaderboard port never submits")

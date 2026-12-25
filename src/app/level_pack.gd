@@ -64,10 +64,13 @@ static func load_dict(data: Dictionary) -> Dictionary:
 				continue
 			seen[lid] = true
 			levels.append(lid)
+	var raw_priority: Variant = data.get("priority", 0)
+	var priority: int = int(raw_priority) if _is_integral(raw_priority) else 0
 	var pack: Dictionary = {
 		"schemaVersion": SUPPORTED_SCHEMA_VERSION,
 		"id": str(pack_id) if typeof(pack_id) == TYPE_STRING else "",
 		"title": str(data.get("title", "")) if typeof(data.get("title", "")) == TYPE_STRING else "",
+		"priority": priority,
 		"paidOnly": bool(data.get("paidOnly", false)),
 		"levels": levels,
 	}

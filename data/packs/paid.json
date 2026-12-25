@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "id": "paid",
   "title": "Operator Paid Pack",
+  "priority": 10,
   "paidOnly": true,
   "buildIsolation": {
     "sentinel": "OPERATOR_PAID_SENTINEL_v1",
@@ -10,7 +11,23 @@
     "syncQueueField": "pendingLeaderboardScores"
   },
   "levels": [
-    "proto-example",
-    "prototype-01"
+    "tutorial-01",
+    "tutorial-02",
+    "tutorial-03",
+    "easy-01",
+    "easy-02",
+    "easy-03",
+    "easy-04",
+    "easy-05",
+    "medium-01",
+    "medium-02",
+    "medium-03",
+    "medium-04",
+    "medium-05",
+    "hard-01",
+    "hard-02",
+    "hard-03",
+    "hard-04",
+    "hard-05"
   ]
 }

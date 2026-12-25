@@ -1,0 +1,266 @@
+{
+  "schemaVersion": 2,
+  "rulesVersion": 2,
+  "id": "easy-04",
+  "title": "Easy 04 — Burst Feed",
+  "tier": "easy",
+  "colors": [
+    "red",
+    "blue",
+    "green"
+  ],
+  "garage": {
+    "width": 1000,
+    "height": 700
+  },
+  "feed": {
+    "pattern": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "queues": [
+      [
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "green",
+        "red",
+        "red",
+        "red",
+        "red"
+      ],
+      [
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue"
+      ]
+    ]
+  },
+  "waitingSlots": 4,
+  "parkingBays": 4,
+  "vehicles": [
+    {
+      "id": "v0",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [
+        "v2",
+        "v4",
+        "v6"
+      ],
+      "pose": {
+        "x": 854,
+        "y": 171,
+        "angle": 155,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v1",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [
+        "v2",
+        "v6",
+        "v9"
+      ],
+      "pose": {
+        "x": 904,
+        "y": 557,
+        "angle": 191,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v2",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [
+        "v7"
+      ],
+      "pose": {
+        "x": 304,
+        "y": 403,
+        "angle": 214,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v3",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v2",
+        "v8"
+      ],
+      "pose": {
+        "x": 539,
+        "y": 96,
+        "angle": 121,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v4",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v5"
+      ],
+      "pose": {
+        "x": 699,
+        "y": 363,
+        "angle": 272,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v5",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v2",
+        "v6"
+      ],
+      "pose": {
+        "x": 719,
+        "y": 110,
+        "angle": 136,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v6",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [],
+      "pose": {
+        "x": 160,
+        "y": 482,
+        "angle": 214,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v7",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [],
+      "pose": {
+        "x": 100,
+        "y": 151,
+        "angle": 296,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v8",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        "v7"
+      ],
+      "pose": {
+        "x": 376,
+        "y": 178,
+        "angle": 163,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v9",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [],
+      "pose": {
+        "x": 709,
+        "y": 527,
+        "angle": 154,
+        "length": 170,
+        "width": 75
+      }
+    }
+  ],
+  "contentHash": "3c25e13987ab4d8b6d0408695e1faf822c8c57ec912e5ad41b7adfeeeee3f3e3",
+  "solver": {
+    "solvedWithRulesVersion": 2,
+    "winnable": true,
+    "witness": [
+      "v6",
+      "v7",
+      "v2",
+      "v5",
+      "v4",
+      "v0",
+      "v8",
+      "v3",
+      "v9",
+      "v1"
+    ],
+    "solutionCount": "796",
+    "solutionCountCapped": false,
+    "metrics": {
+      "legalFirstMoves": 3,
+      "winningFirstMoves": 3,
+      "losingFirstMoves": 0,
+      "reachableStates": 200,
+      "winningStates": 128,
+      "losingStates": 72,
+      "decisionStates": 127,
+      "forcedStates": 60,
+      "trapStates": 42,
+      "autoFinishStates": 6,
+      "maxSolutionDepth": 10
+    }
+  }
+}

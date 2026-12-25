@@ -1,0 +1,1871 @@
+{
+  "schemaVersion": 1,
+  "levels": [
+    {
+      "id": "tutorial-01",
+      "title": "Tutorial 01 \u2014 Scattered Start",
+      "tier": "tutorial",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        }
+      ],
+      "feed": {
+        "strategy": "round_robin",
+        "queues": 1,
+        "split": "chunks",
+        "pattern": [
+          0
+        ]
+      },
+      "waitingSlots": 3,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 11,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 5,
+        "minDispatchesBeforeAllUnblocked": 4,
+        "maxReachableStates": 500,
+        "maxLosingStates": 0,
+        "maxTrapStates": 0,
+        "maxSolutions": 2000,
+        "minSolutions": 1
+      }
+    },
+    {
+      "id": "tutorial-02",
+      "title": "Tutorial 02 \u2014 Cross Blockers",
+      "tier": "tutorial",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 4,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 38,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 5,
+        "minDispatchesBeforeAllUnblocked": 4,
+        "maxReachableStates": 500,
+        "maxLosingStates": 0,
+        "maxTrapStates": 0,
+        "maxSolutions": 500,
+        "minSolutions": 1
+      }
+    },
+    {
+      "id": "tutorial-03",
+      "title": "Tutorial 03 \u2014 Busy Queue",
+      "tier": "tutorial",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 4,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 12,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 5,
+        "minDispatchesBeforeAllUnblocked": 4,
+        "maxReachableStates": 500,
+        "maxLosingStates": 0,
+        "maxTrapStates": 0,
+        "maxSolutions": 2500,
+        "minSolutions": 1
+      }
+    },
+    {
+      "id": "easy-01",
+      "title": "Easy 01 \u2014 Scattered Ten",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 4,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 2,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 5,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 1000,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 10,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 1000
+      }
+    },
+    {
+      "id": "easy-02",
+      "title": "Easy 02 \u2014 Three Queues",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 3,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1,
+          2
+        ]
+      },
+      "waitingSlots": 4,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 6,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 5,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 1500,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 15,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 2000
+      }
+    },
+    {
+      "id": "easy-03",
+      "title": "Easy 03 \u2014 Eleven Buses",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 5,
+      "parkingBays": 5,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 2,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 5,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 2000,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 15,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 3000
+      }
+    },
+    {
+      "id": "easy-04",
+      "title": "Easy 04 \u2014 Burst Feed",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "blocks",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      "waitingSlots": 4,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 5,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 5,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 1500,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 10,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 1500
+      }
+    },
+    {
+      "id": "easy-05",
+      "title": "Easy 05 \u2014 Twelve Buses",
+      "tier": "easy",
+      "colors": [
+        "red",
+        "blue",
+        "green"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 3,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1,
+          2
+        ]
+      },
+      "waitingSlots": 5,
+      "parkingBays": 5,
+      "garage": {
+        "width": 1050,
+        "height": 750
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 2,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 5,
+        "minDispatchesBeforeAllUnblocked": 5,
+        "minReachableStates": 20,
+        "maxReachableStates": 3000,
+        "minLosingStates": 5,
+        "minTrapStates": 5,
+        "minForcedStates": 20,
+        "minWinningFirstMoves": 2,
+        "minSolutions": 20,
+        "maxSolutions": 15000
+      }
+    },
+    {
+      "id": "medium-01",
+      "title": "Medium 01 \u2014 Scattered Eighteen",
+      "tier": "medium",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 3,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1,
+          2
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1100,
+        "height": 760
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 137,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 100,
+        "maxReachableStates": 2000,
+        "minLosingStates": 300,
+        "minTrapStates": 100,
+        "minForcedStates": 100,
+        "maxWinningFirstMoves": 4,
+        "minSolutions": 100,
+        "maxSolutions": 5000
+      }
+    },
+    {
+      "id": "medium-02",
+      "title": "Medium 02 \u2014 Shuffled Eighteen",
+      "tier": "medium",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1100,
+        "height": 760
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 77,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 100,
+        "maxReachableStates": 2500,
+        "minLosingStates": 500,
+        "minTrapStates": 120,
+        "minForcedStates": 80,
+        "maxWinningFirstMoves": 4,
+        "minSolutions": 1000,
+        "maxSolutions": 15000
+      }
+    },
+    {
+      "id": "medium-03",
+      "title": "Medium 03 \u2014 Deep Eighteen",
+      "tier": "medium",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "blocks",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1100,
+        "height": 760
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 62,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 100,
+        "maxReachableStates": 1500,
+        "minLosingStates": 250,
+        "minTrapStates": 60,
+        "minForcedStates": 40,
+        "maxWinningFirstMoves": 3,
+        "minSolutions": 100,
+        "maxSolutions": 2000
+      }
+    },
+    {
+      "id": "medium-04",
+      "title": "Medium 04 \u2014 Block Burst Eighteen",
+      "tier": "medium",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "blocks",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1100,
+        "height": 760
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 71,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 200,
+        "maxReachableStates": 2000,
+        "minLosingStates": 500,
+        "minTrapStates": 100,
+        "minForcedStates": 50,
+        "maxWinningFirstMoves": 4,
+        "minSolutions": 1000,
+        "maxSolutions": 50000
+      }
+    },
+    {
+      "id": "medium-05",
+      "title": "Medium 05 \u2014 Sixteen Buses",
+      "tier": "medium",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 10,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 100,
+        "maxReachableStates": 2000,
+        "minLosingStates": 250,
+        "minTrapStates": 200,
+        "minForcedStates": 200,
+        "maxWinningFirstMoves": 4,
+        "minSolutions": 1000,
+        "maxSolutions": 200000
+      }
+    },
+    {
+      "id": "hard-01",
+      "title": "Hard 01 \u2014 Trap Maze",
+      "tier": "hard",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 3,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1,
+          2
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1100,
+        "height": 760
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 166,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 500,
+        "maxReachableStates": 4000,
+        "minLosingStates": 1000,
+        "minTrapStates": 300,
+        "minForcedStates": 250,
+        "maxWinningFirstMoves": 4,
+        "minSolutions": 1000,
+        "maxSolutions": 100000
+      }
+    },
+    {
+      "id": "hard-02",
+      "title": "Hard 02 \u2014 Forced Forest",
+      "tier": "hard",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 3,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1,
+          2
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1100,
+        "height": 760
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 193,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 500,
+        "maxReachableStates": 3000,
+        "minLosingStates": 500,
+        "minTrapStates": 300,
+        "minForcedStates": 300,
+        "maxWinningFirstMoves": 3,
+        "minSolutions": 1000,
+        "maxSolutions": 300000
+      }
+    },
+    {
+      "id": "hard-03",
+      "title": "Hard 03 \u2014 Deep Scatter",
+      "tier": "hard",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1100,
+        "height": 760
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 6,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 500,
+        "maxReachableStates": 5000,
+        "minLosingStates": 1500,
+        "minTrapStates": 600,
+        "minForcedStates": 300,
+        "maxWinningFirstMoves": 4,
+        "minSolutions": 1000,
+        "maxSolutions": 300000
+      }
+    },
+    {
+      "id": "hard-04",
+      "title": "Hard 04 \u2014 Sixteen Tangle",
+      "tier": "hard",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 36,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 500,
+        "maxReachableStates": 5000,
+        "minLosingStates": 1000,
+        "minTrapStates": 800,
+        "minForcedStates": 600,
+        "maxWinningFirstMoves": 3,
+        "minSolutions": 1000,
+        "maxSolutions": 150000
+      }
+    },
+    {
+      "id": "hard-05",
+      "title": "Hard 05 \u2014 Sixteen Snare",
+      "tier": "hard",
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple"
+      ],
+      "vehicles": [
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        },
+        {
+          "type": "car",
+          "color": "blue"
+        },
+        {
+          "type": "car",
+          "color": "green"
+        },
+        {
+          "type": "car",
+          "color": "yellow"
+        },
+        {
+          "type": "car",
+          "color": "purple"
+        },
+        {
+          "type": "car",
+          "color": "red"
+        }
+      ],
+      "feed": {
+        "strategy": "shuffled",
+        "queues": 2,
+        "split": "chunks",
+        "pattern": [
+          0,
+          1
+        ]
+      },
+      "waitingSlots": 6,
+      "parkingBays": 4,
+      "garage": {
+        "width": 1000,
+        "height": 700
+      },
+      "layout": {
+        "max_attempts": 40,
+        "placement_attempts": 220
+      },
+      "seed": 2,
+      "max_seeds": 1,
+      "target": {
+        "maxInitialUnblocked": 4,
+        "minDistinctAngles": 6,
+        "minDispatchesBeforeAllUnblocked": 8,
+        "minMaxBlockerDepth": 4,
+        "minReachableStates": 500,
+        "maxReachableStates": 4000,
+        "minLosingStates": 800,
+        "minTrapStates": 500,
+        "minForcedStates": 500,
+        "maxWinningFirstMoves": 4,
+        "minSolutions": 1000,
+        "maxSolutions": 150000
+      }
+    }
+  ]
+}

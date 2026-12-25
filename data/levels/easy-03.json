@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 2,
+  "rulesVersion": 2,
+  "id": "easy-03",
+  "title": "Easy 03 — Eleven Buses",
+  "tier": "easy",
+  "colors": [
+    "red",
+    "blue",
+    "green"
+  ],
+  "garage": {
+    "width": 1000,
+    "height": 700
+  },
+  "feed": {
+    "pattern": [
+      0,
+      1
+    ],
+    "queues": [
+      [
+        "red",
+        "green",
+        "blue",
+        "red",
+        "green",
+        "blue",
+        "blue",
+        "green",
+        "blue",
+        "red",
+        "blue",
+        "blue",
+        "green",
+        "blue",
+        "red",
+        "blue",
+        "green",
+        "red",
+        "red",
+        "blue",
+        "red",
+        "green"
+      ],
+      [
+        "red",
+        "green",
+        "blue",
+        "blue",
+        "red",
+        "red",
+        "red",
+        "blue",
+        "blue",
+        "green",
+        "blue",
+        "green",
+        "red",
+        "red",
+        "green",
+        "red",
+        "red",
+        "green",
+        "blue",
+        "blue",
+        "green",
+        "red"
+      ]
+    ]
+  },
+  "waitingSlots": 5,
+  "parkingBays": 5,
+  "vehicles": [
+    {
+      "id": "v0",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [
+        "v9"
+      ],
+      "pose": {
+        "x": 742,
+        "y": 547,
+        "angle": 62,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v1",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v4",
+        "v5"
+      ],
+      "pose": {
+        "x": 589,
+        "y": 53,
+        "angle": 187,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v2",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        "v6"
+      ],
+      "pose": {
+        "x": 285,
+        "y": 479,
+        "angle": 195,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v3",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [
+        "v0"
+      ],
+      "pose": {
+        "x": 465,
+        "y": 424,
+        "angle": 39,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v4",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v6",
+        "v8"
+      ],
+      "pose": {
+        "x": 398,
+        "y": 117,
+        "angle": 130,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v5",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        "v6",
+        "v8"
+      ],
+      "pose": {
+        "x": 211,
+        "y": 102,
+        "angle": 101,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v6",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [],
+      "pose": {
+        "x": 95,
+        "y": 522,
+        "angle": 207,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v7",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v5",
+        "v8"
+      ],
+      "pose": {
+        "x": 434,
+        "y": 292,
+        "angle": 201,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v8",
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        "v2"
+      ],
+      "pose": {
+        "x": 241,
+        "y": 300,
+        "angle": 78,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v9",
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [],
+      "pose": {
+        "x": 914,
+        "y": 607,
+        "angle": 111,
+        "length": 170,
+        "width": 75
+      }
+    },
+    {
+      "id": "v10",
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
+      "exitPaths": [
+        "v0"
+      ],
+      "pose": {
+        "x": 684,
+        "y": 351,
+        "angle": 87,
+        "length": 170,
+        "width": 75
+      }
+    }
+  ],
+  "contentHash": "5fbe4499e522b2daa544a3c7db930c98e402e0dbf4ed41eb719b2c86a3c574be",
+  "solver": {
+    "solvedWithRulesVersion": 2,
+    "winnable": true,
+    "witness": [
+      "v6",
+      "v2",
+      "v8",
+      "v4",
+      "v5",
+      "v1",
+      "v7",
+      "v9",
+      "v0",
+      "v3",
+      "v10"
+    ],
+    "solutionCount": "1420",
+    "solutionCountCapped": false,
+    "metrics": {
+      "legalFirstMoves": 2,
+      "winningFirstMoves": 2,
+      "losingFirstMoves": 0,
+      "reachableStates": 266,
+      "winningStates": 195,
+      "losingStates": 71,
+      "decisionStates": 194,
+      "forcedStates": 56,
+      "trapStates": 61,
+      "autoFinishStates": 34,
+      "maxSolutionDepth": 11
+    }
+  }
+}

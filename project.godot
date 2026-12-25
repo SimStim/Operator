@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Operator"
 config/description="Tour Operator — deterministic exit-corridor bus puzzle"
-run/main_scene="res://src/presentation/level_screen.tscn"
+run/main_scene="res://src/presentation/app_root.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.8", "GL Compatibility")
 

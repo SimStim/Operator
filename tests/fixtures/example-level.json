@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "rulesVersion": 2,
-  "id": "proto-example",
-  "title": "Proto Example",
+  "id": "test-example",
+  "title": "Test Example",
   "tier": "tutorial",
   "colors": [
     "red",
@@ -51,9 +51,9 @@
       "capacity": 4,
       "exitPaths": [],
       "pose": {
-        "x": 500,
-        "y": 130,
-        "angle": 270,
+        "x": 702,
+        "y": 190,
+        "angle": 303,
         "length": 200,
         "width": 80
       }
@@ -67,9 +67,9 @@
         "v0"
       ],
       "pose": {
-        "x": 500,
-        "y": 360,
-        "angle": 270,
+        "x": 576,
+        "y": 383,
+        "angle": 303,
         "length": 200,
         "width": 80
       }
@@ -84,9 +84,9 @@
         "v1"
       ],
       "pose": {
-        "x": 500,
-        "y": 590,
-        "angle": 270,
+        "x": 451,
+        "y": 575,
+        "angle": 303,
         "length": 200,
         "width": 80
       }
@@ -102,15 +102,15 @@
         "v2"
       ],
       "pose": {
-        "x": 500,
-        "y": 820,
-        "angle": 270,
+        "x": 326,
+        "y": 768,
+        "angle": 303,
         "length": 200,
         "width": 80
       }
     }
   ],
-  "contentHash": "85deae96bceab67cbf194e9f30807274d03ae6b188139875ae3e24a7ec672bc1",
+  "contentHash": "baaabec1276540348e4f7bc0ffb12b23b73e140bc4a8754b8f8149a1304c6e4b",
   "solver": {
     "solvedWithRulesVersion": 2,
     "winnable": true,

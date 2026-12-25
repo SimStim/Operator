@@ -137,7 +137,7 @@ static func validate_level(level: LevelDef, options: Dictionary = {}) -> Diction
 				if require_solver:
 					errors.append("missing solver metadata (offline proof required)")
 			else:
-				_validate_solver_metadata(level, initial, solution_cap, errors, warnings)
+				_validate_solver_metadata(level, initial, solution_cap, enforce_content_bounds, errors, warnings)
 
 	return {
 		"ok": errors.is_empty(),
@@ -148,7 +148,7 @@ static func validate_level(level: LevelDef, options: Dictionary = {}) -> Diction
 	}
 
 
-static func _validate_solver_metadata(level: LevelDef, initial: GameState, solution_cap: int, errors: Array[String], warnings: Array[String]) -> void:
+static func _validate_solver_metadata(level: LevelDef, initial: GameState, solution_cap: int, enforce_budget: bool, errors: Array[String], warnings: Array[String]) -> void:
 	var meta: Dictionary = level.solver_metadata
 	if not meta.has("solvedWithRulesVersion") or typeof(meta["solvedWithRulesVersion"]) != TYPE_INT:
 		errors.append("solver.solvedWithRulesVersion must be an integer")
@@ -195,6 +195,14 @@ static func _validate_solver_metadata(level: LevelDef, initial: GameState, solut
 	var fresh = Solver.solve(level, initial, {"solution_cap": solution_cap})
 	if not fresh.winnable:
 		errors.append("level is not winnable under rulesVersion %d" % level.rules_version)
+	if enforce_budget:
+		var reachable: int = int(fresh.metrics.get("reachableStates", 0))
+		var max_reachable: int = ContentBounds.max_reachable_states(level.tier)
+		if reachable > max_reachable:
+			errors.append(
+				"reachableStates %d exceeds %s-tier solver budget %d (over-budget level rejected)"
+				% [reachable, level.tier, max_reachable]
+			)
 
 	if meta.has("winnable") and bool(meta["winnable"]) != fresh.winnable:
 		errors.append("solver.winnable stored %s differs from solver result %s" % [str(meta["winnable"]), str(fresh.winnable)])

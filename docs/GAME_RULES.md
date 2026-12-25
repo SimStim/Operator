@@ -1,6 +1,6 @@
 # Operator — Game Rules v2
 
-**Status:** frozen (`rulesVersion = 2`). Revision 2026-12-25 changes the garage geometry from cardinal grid corridors to oriented footprints at arbitrary angles 0–359° with a single forward exit corridor per bus; the garage is a separate camera-viewport location from the tourist waiting/parking area. Boarding priority, feed, outcomes, auto-finish, loss handling, Vault/Frank meta features and scoring contract are unchanged from rules v1. Both existing prototype levels were re-solved and re-verified for v2; schemaVersion is 2. Milestone 3 (2026-12-25) froze the format/capacity table/content bands without changing gameplay rules; no rulesVersion bump was required.
+**Status:** frozen (`rulesVersion = 2`). Revision 2026-12-25 changes the garage geometry from cardinal grid corridors to oriented footprints at arbitrary angles 0–359° with a single forward exit corridor per bus; the garage is a separate camera-viewport location from the tourist waiting/parking area. Boarding priority, feed, outcomes, auto-finish, loss handling, Vault/Frank meta features and scoring contract are unchanged from rules v1. Both prototype levels were re-solved and re-verified for v2 (they were later removed from shipping in M4 finalization); schemaVersion is 2. Milestone 3 (2026-12-25) froze the format/capacity table/content bands without changing gameplay rules; Milestone 4 (2026-12-25) added the 20-level campaign, level select/progression and Vault UI/save flow; no gameplay rules changed and no rulesVersion bump was required.
 
 These rules are the single source of truth for the game, the solver, the level validator and the level generator. Any change to a rule after implementation starts requires a new `rulesVersion` and a full re-solve and re-verification of every level. The implementation must not contain a second, informal copy of these rules.
 
@@ -296,20 +296,31 @@ At the end of a cascade, no parked vehicle is eligible to board. If parking is f
 
 ## 9. Scoring contract
 
-The exact formula is deliberately tuned later, but the contract is fixed now:
+The scoring algorithm is finalized as follows (rulesVersion is independent; the current scoring version is `scoreVersion = 2`, superseding the M3 placeholder `scoreVersion = 1`):
 
-- A level's **base score** depends on its pre-calculated difficulty and the amount of content served (number of tourists / vehicles as designed). Base score is fixed per level version.
-- Completion speed contributes a bounded multiplier of **5–20%** on top of the base. Slow completion never reduces the score below the base.
-- Failed runs score nothing.
-- Auto-finish stops the timer at trigger time; the auto-play animation time is excluded from score calculation.
-- The result screen shows the score breakdown (base, time multiplier, total).
+- **Base score:** derived from the level's pre-calculated exact solver state graph:
+  - `ratio = losingStates / max(1, winningStates)` (from the stored exact solver metrics)
+  - `baseScore = 1000 + round(1000 * ratio)`, rounded to the nearest integer (halves up).
+  - Base score is fixed per level version and depends only on the offline proof, never on runtime search.
+- **Time adjustment (bounded deduction):**
+  - `elapsedSeconds = floor(elapsed_ms / 1000)` where the timer starts on the first legal dispatch and stops at win, loss, or auto-finish trigger.
+  - `timeLoss = min(elapsedSeconds, floor(baseScore * 10 / 100))` — at most a 10% deduction for slow completion.
+  - `cleanScore = max(0, baseScore - timeLoss)`.
+  - Auto-finish animation time is excluded because the timer stops at trigger.
+- **Call Frank hint penalty (linear, constant per call):**
+  - Every **successful** Call Frank call (a proven winning action was returned and highlighted) increments the run's hint count; calls with no winning move are not charged.
+  - `hintPenalty = floor(cleanScore * 10 / 100)` — fixed at 10% of the calculated clean level score (e.g. a clean score of 7356 subtracts 735 per hint).
+  - `finalScore = max(0, cleanScore - hintCalls * hintPenalty)` — each hint subtracts the same amount, never below 0.
+  - The run is marked hinted/assisted; clean and hinted bests are stored separately, and every clean score ranks above every hinted score for the same level.
+- Failed runs score nothing. Vaulting a level produces no score, no assisted flag and no leaderboard entry; it is not a win.
+- The in-play HUD never shows a running timer or counts. The result screen shows the icon/number breakdown: base score, time loss, clean score, hint penalty (if hinted), and final total.
 - Only the final score and identifying/version metadata are saved locally:
   - `levelId`
   - `score`
   - `rulesVersion`
   - `scoreVersion`
 - Individual scoring factors do not need to be persisted.
-- Per-level best score and solved status are saved locally; online sync is a later, paid-edition, offline-first enhancement.
+- Per-level best score and solved status are saved locally (clean/hinted bests separate); online sync is a later, paid-edition, offline-first enhancement.
 
 ---
 
@@ -368,7 +379,7 @@ These are planned app-layer features. They do not change the core gameplay `rule
 - The exact solver computes **one legal winning next move from the current state**. Frank never auto-plays the level; he highlights the garage vehicle to tap (glow/unique highlight/vibration, theme-safe) and leaves the tap to the player.
 - If the current state has no winning move, Frank cannot help: return no highlight and do not charge a hint (the early-doom overlay still applies).
 - Each successful call raises an angry Frank face with a short localized quip from a rotating list, e.g. “I'm busy”, “You again”, “Did your operator license expire?”. These quips are the only planned in-game text and are localized.
-- Each successful call applies a score penalty and marks the run as hint-assisted. Clean scores always rank above hinted scores on leaderboards; hinted scores never go below zero. Exact penalty factor is tuned in Milestone 5.
+- Each successful call applies a linear score penalty of 10% of the calculated clean level score (floored, e.g. 7356 → 735 per hint; cumulative penalty capped at 0) and marks the run as hint-assisted. Clean scores always rank above hinted scores on leaderboards; hinted scores never go below zero.
 - Available in both editions; leaderboard separation matters in the paid edition. No level or core-rule changes; solver must expose a next-winning-action query. A hint call never dispatches, changes state or pauses the hidden timer.
 
 ### 12.3 Clearing courier — deferred, not in v1

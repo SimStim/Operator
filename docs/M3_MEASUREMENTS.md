@@ -1,6 +1,6 @@
 # Milestone 3 — hardening, measurements and pipeline decisions
 
-Date: 2026-12-25. Engine: Godot 4.8-stable. Rules/format: `rulesVersion = 2`, `schemaVersion = 2` (frozen; gameplay rules unchanged from the Milestone 2 oriented-garage revision). Both shipped levels still validate with unchanged `contentHash` values (`proto-example` `85deae96…`, `prototype-01` `e185bf65…`).
+Date: 2026-12-25. Engine: Godot 4.8-stable. Rules/format: `rulesVersion = 2`, `schemaVersion = 2` (frozen; gameplay rules unchanged from the Milestone 2 oriented-garage revision). Historical note: the two M3 levels measured here (`proto-example`, `prototype-01`) were removed from shipping in M4 finalization; measurements retained as the M3 record.
 
 ## 1. Save and settings
 
@@ -86,4 +86,4 @@ Desk/feasibility spike result (2026-12-25):
 - Physical-phone debug install/manual QA remains outstanding (only emulator `medium_phone_36` was exercised). The emulator is not a low/mid-range device benchmark.
 - Signed release AABs (free/paid) are not built yet (signed release APKs build and scan correctly with injected keystore env; AAB needs Gradle/AAB export configuration). A signed-AAB Play Games compatibility test is blocked by missing Play Console/OAuth/keystore credentials and is no longer on the chosen custom-backend path.
 - Dense 30-vehicle procedural layout generation needs template/tuned generator work in M4; visual density calibration is ready.
-- Final scoring formula (`scoreVersion = 1`) remains Milestone 5; local saves already store `scoreVersion` and clean/hinted bests separately.
+- Final scoring formula (`scoreVersion = 2`; the M3 placeholder used `scoreVersion = 1`) remains Milestone 5 implementation; local saves already store `scoreVersion` and clean/hinted bests separately.

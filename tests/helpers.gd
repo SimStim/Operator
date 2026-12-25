@@ -10,7 +10,7 @@ const Geometry = preload("res://src/core/geometry.gd")
 const Trig = preload("res://src/core/trig_table.gd")
 
 const TYPES_PATH: String = "res://data/vehicle_types.json"
-const EXAMPLE_PATH: String = "res://data/levels/proto-example.json"
+const EXAMPLE_PATH: String = "res://tests/fixtures/example-level.json"
 
 
 static func load_capacities() -> Dictionary:

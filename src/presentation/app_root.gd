@@ -1,0 +1,91 @@
+extends Control
+## Top-level app shell (Milestone 4): level select <-> level screen <-> Vault
+## screen. Owns the shared SaveStore, active LevelCatalog and Progression;
+## LevelScreen still renders Core state/events only.
+
+const SaveStore = preload("res://src/app/save_store.gd")
+const LevelCatalog = preload("res://src/app/level_catalog.gd")
+const Progression = preload("res://src/app/progression.gd")
+const LevelSelectView = preload("res://src/presentation/level_select_view.gd")
+const GameState = preload("res://src/core/game_state.gd")
+
+const LEVEL_SCREEN_SCENE: String = "res://src/presentation/level_screen.tscn"
+
+var save_path: String = SaveStore.DEFAULT_PATH
+var pack_id_override: String = ""
+var save_store: RefCounted = null
+var catalog: RefCounted = null
+var progression: RefCounted = null
+var current_view: Control = null
+var level_screen: Control = null
+var active_level_id: String = ""
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	save_store = SaveStore.new(save_path)
+	save_store.load_save()
+	catalog = LevelCatalog.new(pack_id_override)
+	if not catalog.ok:
+		push_error("AppRoot catalog failed: " + str(catalog.errors))
+		return
+	progression = Progression.new(catalog, save_store)
+	_show_level_select()
+
+
+func _clear_current() -> void:
+	if current_view != null and is_instance_valid(current_view):
+		if current_view.get_parent() == self:
+			remove_child(current_view)
+		current_view.queue_free()
+	current_view = null
+	level_screen = null
+
+
+func _show_level_select() -> void:
+	_clear_current()
+	active_level_id = ""
+	var view = LevelSelectView.new()
+	current_view = view
+	add_child(view)
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.bind(catalog, progression, false)
+	view.level_selected.connect(_open_level)
+	view.vault_requested.connect(_show_vault)
+
+
+func _show_vault() -> void:
+	_clear_current()
+	active_level_id = ""
+	var view = LevelSelectView.new()
+	current_view = view
+	add_child(view)
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.bind(catalog, progression, true)
+	view.level_selected.connect(_open_level)
+	view.back_requested.connect(_show_level_select)
+
+
+func _open_level(level_id: String) -> void:
+	if catalog == null or not catalog.has_level(level_id):
+		return
+	_clear_current()
+	var scene: Control = load(LEVEL_SCREEN_SCENE).instantiate()
+	scene.level_path = catalog.level_path(level_id)
+	scene.save_store_override = save_store
+	level_screen = scene
+	current_view = scene
+	active_level_id = level_id
+	add_child(scene)
+	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scene.run_finished.connect(_on_run_finished.bind(level_id))
+	scene.next_level_requested.connect(_open_level)
+	scene.level_select_requested.connect(_show_level_select)
+
+
+func _on_run_finished(outcome: int, level_id: String) -> void:
+	if level_screen == null or not is_instance_valid(level_screen):
+		return
+	if outcome == GameState.OUTCOME_WIN:
+		var next_entry: Dictionary = progression.next_after(level_id)
+		level_screen.set_next_level(str(next_entry["id"]) if not next_entry.is_empty() else "")

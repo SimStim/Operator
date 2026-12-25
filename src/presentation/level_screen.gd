@@ -20,11 +20,14 @@ const UI = preload("res://src/presentation/ui_state.gd")
 const Geometry = preload("res://src/core/geometry.gd")
 
 const TYPES_PATH: String = "res://data/vehicle_types.json"
-const DEFAULT_LEVEL_PATH: String = "res://data/levels/prototype-01.json"
+const DEFAULT_LEVEL_PATH: String = "res://data/levels/tutorial-01.json"
 
 signal state_changed
 signal sequence_finished
 signal run_finished(outcome: int)
+signal next_level_requested(level_id: String)
+signal level_select_requested
+signal level_vaulted(level_id: String)
 
 var level_path: String = DEFAULT_LEVEL_PATH
 var save_path: String = SaveStore.DEFAULT_PATH
@@ -33,10 +36,13 @@ var animation_speed_scale: float = 1.0
 var timer_clock: Callable = Callable()
 var last_feedback_kind: String = ""
 
+var save_store_override: RefCounted = null
 var save_store: RefCounted = null
 var level_record: Dictionary = {}
 var best_score: int = 0
 var current_run_assisted: bool = false
+var next_level_id: String = ""
+var vault_available: bool = true
 var _pre_settings_mode: String = ""
 var _settings_timer_was_running: bool = false
 var perf_probe_enabled: bool = false
@@ -75,8 +81,13 @@ func _ready() -> void:
 	var user_args: PackedStringArray = OS.get_cmdline_user_args()
 	perf_probe_enabled = cmd_args.has("--operator-perf-probe") or user_args.has("--operator-perf-probe")
 	run_timer = RunTimer.new(timer_clock)
-	save_store = SaveStore.new(save_path)
-	save_store.load_save()
+	if save_store_override != null:
+		save_store = save_store_override
+		if not bool(save_store.loaded):
+			save_store.load_save()
+	else:
+		save_store = SaveStore.new(save_path)
+		save_store.load_save()
 	_load_level()
 	resized.connect(_on_resized)
 	if perf_probe_enabled:
@@ -148,6 +159,7 @@ func _load_level() -> void:
 		var saved_settings: Dictionary = save_store.get_settings()
 		overlay_view.set_settings(bool(saved_settings.get("sound", true)), bool(saved_settings.get("music", true)))
 	_refresh_level_record()
+	overlay_view.set_next_available(next_level_id != "")
 
 	mode = UI.READY
 	run_outcome = GameState.OUTCOME_ONGOING
@@ -166,14 +178,14 @@ func _notification(what: int) -> void:
 		_on_back_pressed()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		_app_paused = true
-		if not _paused_by_background and mode != UI.CONFIRM_FORFEIT and mode != UI.SETTINGS and run_timer != null and run_timer.is_running():
+		if not _paused_by_background and mode != UI.CONFIRM_FORFEIT and mode != UI.SETTINGS and mode != UI.VAULTING and run_timer != null and run_timer.is_running():
 			run_timer.pause()
 			_paused_by_background = true
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_app_paused = false
 		if _paused_by_background:
 			_paused_by_background = false
-			if mode != UI.CONFIRM_FORFEIT and mode != UI.SETTINGS and run_timer != null and run_timer.is_paused():
+			if mode != UI.CONFIRM_FORFEIT and mode != UI.SETTINGS and mode != UI.VAULTING and run_timer != null and run_timer.is_paused():
 				run_timer.resume()
 
 
@@ -182,17 +194,20 @@ func _input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			_handle_pointer(mb.position)
-			get_viewport().set_input_as_handled()
+			if is_inside_tree() and get_viewport() != null:
+				get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event
 		if st.pressed:
 			_handle_pointer(st.position)
-			get_viewport().set_input_as_handled()
+			if is_inside_tree() and get_viewport() != null:
+				get_viewport().set_input_as_handled()
 	elif event is InputEventKey:
 		var key: InputEventKey = event
 		if key.pressed and not key.echo and (key.keycode == KEY_ESCAPE or key.is_action_pressed("ui_cancel")):
 			_on_back_pressed()
-			get_viewport().set_input_as_handled()
+			if is_inside_tree() and get_viewport() != null:
+				get_viewport().set_input_as_handled()
 
 
 func _handle_pointer(pos: Vector2) -> void:
@@ -201,7 +216,7 @@ func _handle_pointer(pos: Vector2) -> void:
 			var button: String = overlay_view.button_at(pos)
 			if button != "":
 				_on_overlay_button(button)
-		UI.RESOLVING, UI.AUTO_FINISHING:
+		UI.RESOLVING, UI.AUTO_FINISHING, UI.VAULTING:
 			return
 		UI.READY:
 			var hud_button: String = overlay_view.button_at(pos)
@@ -247,13 +262,17 @@ func _on_overlay_button(button: String) -> void:
 			_toggle_setting("music")
 		"settings_close":
 			_close_settings()
+		"vault":
+			_request_vault()
+		"next":
+			_request_next_level()
 
 
 func _on_back_pressed() -> void:
 	if mode == UI.SETTINGS:
 		_close_settings()
 		return
-	if mode == UI.RESOLVING or mode == UI.AUTO_FINISHING or mode == UI.MENU or mode == UI.CONFIRM_FORFEIT:
+	if mode == UI.RESOLVING or mode == UI.AUTO_FINISHING or mode == UI.MENU or mode == UI.CONFIRM_FORFEIT or mode == UI.VAULTING:
 		return
 	_preconfirm_mode = mode
 	_confirm_timer_was_running = run_timer.is_running()
@@ -289,6 +308,7 @@ func _confirm_forfeit() -> void:
 	_feedback_busy = false
 	overlay_view.set_result(0, 0)
 	overlay_view.set_mode(mode)
+	level_select_requested.emit()
 
 
 func _open_settings() -> void:
@@ -337,6 +357,9 @@ func _refresh_level_record() -> void:
 	var best_raw: Variant = level_record.get("bestScore", null)
 	if best_raw != null:
 		best_score = int(best_raw)
+	vault_available = not bool(level_record.get("solved", false))
+	if overlay_view != null:
+		overlay_view.set_vault_available(vault_available)
 
 
 func _restart_level() -> void:
@@ -423,6 +446,69 @@ func request_dispatch(vehicle_id: String) -> void:
 		sequence_finished.emit()
 
 
+func set_next_level(next_id: String) -> void:
+	next_level_id = next_id
+	if overlay_view != null:
+		overlay_view.set_next_available(next_level_id != "")
+
+
+func _request_next_level() -> void:
+	if mode != UI.WON or next_level_id == "":
+		return
+	next_level_requested.emit(next_level_id)
+
+
+func _request_vault() -> void:
+	if mode != UI.READY and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS:
+		return
+	if not vault_available or level == null or state == null or _feedback_busy:
+		return
+	if run_timer.is_running() or run_timer.is_paused():
+		run_timer.stop()
+	_feedback_busy = true
+	_set_all_highlights_off()
+	mode = UI.VAULTING
+	overlay_view.set_mode(mode)
+	overlay_view.vault_progress = 0.0
+	board_view.vault_target = overlay_view._vault_door_center()
+	board_view.vault_suction = 0.0
+	board_view.queue_redraw()
+	if not instant_animations:
+		var tscale: float = max(0.05, animation_speed_scale)
+		var tw: Tween = create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(overlay_view, "vault_progress", 1.0, 0.55 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(board_view, "vault_suction", 1.0, 0.55 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		await tw.finished
+	else:
+		overlay_view.vault_progress = 1.0
+		board_view.vault_suction = 1.0
+	_finish_vault()
+
+
+func _finish_vault() -> void:
+	var lid: String = level.id if level != null else ""
+	if save_store != null and level != null:
+		level_record = save_store.set_vaulted(lid, true)
+	var did_vault: bool = bool(level_record.get("vaulted", false))
+	run_timer.stop()
+	overlay_view.vault_progress = 0.0
+	board_view.vault_suction = 0.0
+	board_view.vault_target = Vector2.ZERO
+	board_view.queue_redraw()
+	_feedback_busy = false
+	run_outcome = GameState.OUTCOME_ONGOING
+	final_elapsed_ms = 0
+	placeholder_score = 0
+	current_run_assisted = false
+	mode = UI.MENU
+	overlay_view.set_result(0, 0)
+	overlay_view.set_mode(mode)
+	if did_vault:
+		level_vaulted.emit(lid)
+	level_select_requested.emit()
+
+
 func _finish_run(outcome: int) -> void:
 	run_outcome = outcome
 	final_elapsed_ms = run_timer.elapsed_ms()
@@ -439,6 +525,9 @@ func _finish_run(outcome: int) -> void:
 			)
 			var best_raw: Variant = level_record.get("bestScore", null)
 			best_score = int(best_raw) if best_raw != null else placeholder_score
+		vault_available = false
+		if overlay_view != null:
+			overlay_view.set_vault_available(false)
 	elif outcome == GameState.OUTCOME_DEADLOCK_LOSS:
 		mode = UI.DEADLOCK_LOSS
 	else:

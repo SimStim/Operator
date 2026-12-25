@@ -21,6 +21,13 @@ var parking_warning: float = 0.0:
 		parking_warning = value
 		queue_redraw()
 
+var vault_suction: float = 0.0:
+	set(value):
+		vault_suction = value
+		queue_redraw()
+
+var vault_target: Vector2 = Vector2.ZERO
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -139,7 +146,8 @@ func _draw_queues(queue_rect: Rect2) -> void:
 			)
 			if center.y - token_d * 0.5 < queue_rect.position.y + 2.0:
 				break
-			TokenArt.draw_tourist(self, center, token_d, str(tokens[i]))
+			var adjusted: Dictionary = _apply_vault_suction(center, i, token_d)
+			TokenArt.draw_tourist(self, adjusted["center"], float(adjusted["size"]), str(tokens[i]))
 
 
 func _array_size(arr: Variant) -> int:
@@ -158,7 +166,8 @@ func _draw_waiting_row(_waiting_rect: Rect2) -> void:
 		_draw_box(slot_rect, bg, border, 12, 3 if is_highlight else 2)
 		if i < waiting_visual.size() and waiting_visual[i] != "":
 			var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
-			TokenArt.draw_tourist(self, slot_rect.get_center(), d, waiting_visual[i])
+			var adjusted2: Dictionary = _apply_vault_suction(slot_rect.get_center(), 40 + i, d)
+			TokenArt.draw_tourist(self, adjusted2["center"], float(adjusted2["size"]), waiting_visual[i])
 
 
 func _draw_parking(parking_rect: Rect2) -> void:
@@ -200,6 +209,20 @@ func _draw_garage(garage_rect: Rect2) -> void:
 	draw_line(Vector2(inner.position.x, inner.end.y), Vector2(inner.position.x + corner, inner.end.y), c, w)
 	draw_line(Vector2(inner.end.x - corner, inner.end.y), inner.end, c, w)
 	draw_line(Vector2(inner.end.x, inner.end.y - corner), inner.end, c, w)
+
+
+func _apply_vault_suction(base_center: Vector2, token_index: int, base_size: float) -> Dictionary:
+	var t: float = clampf(vault_suction, 0.0, 1.0)
+	if t <= 0.001:
+		return {"center": base_center, "size": base_size}
+	var target: Vector2 = vault_target if vault_target != Vector2.ZERO else size * 0.5
+	var eased: float = t * t * (3.0 - 2.0 * t)
+	var ang: float = float(token_index) * 0.9 + t * TAU * 1.25
+	var swirl_radius: float = (1.0 - eased) * min(size.x, size.y) * 0.06
+	var swirl := Vector2(cos(ang), sin(ang)) * swirl_radius
+	var center: Vector2 = base_center.lerp(target, eased) + swirl
+	var sz: float = base_size * (1.0 - 0.72 * eased)
+	return {"center": center, "size": max(2.0, sz)}
 
 
 func _draw_box(rect: Rect2, fill: Color, border: Color, radius: int, border_width: int) -> void:

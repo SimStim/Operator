@@ -16,6 +16,7 @@ const Solver = preload("res://src/core/solver.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 
 const SCENE_PATH: String = "res://src/presentation/level_screen.tscn"
+const APP_SCENE_PATH: String = "res://src/presentation/app_root.tscn"
 
 var t = null
 var _save_counter: int = 0
@@ -33,6 +34,7 @@ func _cleanup_save_file(path: String) -> void:
 
 func _spawn_screen(clock: Callable = Callable(), instant: bool = true, save_path_override: String = "") -> Control:
 	var scene: Control = load(SCENE_PATH).instantiate()
+	scene.level_path = "res://tests/fixtures/ui-flow-level.json"
 	scene.instant_animations = instant
 	scene.animation_speed_scale = 1.0 if instant else 120.0
 	_save_counter += 1
@@ -42,6 +44,28 @@ func _spawn_screen(clock: Callable = Callable(), instant: bool = true, save_path
 		scene.save_path = "user://operator_ui_test_%d_%d.json" % [OS.get_process_id(), _save_counter]
 	if clock.is_valid():
 		scene.timer_clock = clock
+	root.add_child(scene)
+	await process_frame
+	return scene
+
+
+func _play_witness(screen: Control) -> void:
+	var witness: Array = screen.level.solver_metadata.get("witness", [])
+	for raw_vid in witness:
+		if screen.mode != UI.READY:
+			break
+		await screen.request_dispatch(str(raw_vid))
+
+
+func _spawn_app(save_path_override: String = "", pack_id: String = "") -> Control:
+	var scene: Control = load(APP_SCENE_PATH).instantiate()
+	_save_counter += 1
+	if save_path_override != "":
+		scene.save_path = save_path_override
+	else:
+		scene.save_path = "user://operator_ui_app_%d_%d.json" % [OS.get_process_id(), _save_counter]
+	if pack_id != "":
+		scene.pack_id_override = pack_id
 	root.add_child(scene)
 	await process_frame
 	return scene
@@ -149,6 +173,9 @@ func _initialize() -> void:
 	await _test_deadlock_fail_overlay()
 	await _test_back_confirm_and_lifecycle()
 	await _test_save_and_settings()
+	await _test_level_select_and_progression()
+	await _test_vault_flow()
+	await _test_all_vaulted_select()
 	await _test_randomized_taps()
 	if t.failures.is_empty():
 		print("All UI tests passed: %d checks, 0 failures" % t.checks)
@@ -283,7 +310,7 @@ func _test_legal_dispatch_timer_and_visuals() -> void:
 	t.check(screen.run_timer.is_running(), "timer running during play")
 	now[0] += 250
 	t.eq(screen.run_timer.elapsed_ms(), 250, "timer advances with clock")
-	t.check(screen._vehicle_views["v3"].unblocked, "v3 becomes highlighted unblocked after v0 leaves lane")
+	t.check(screen._vehicle_views["v3"].unblocked, "v3 becomes highlighted unblocked after v0 clears the corridor")
 	_assert_visual_sync(screen, "after v0")
 
 	now[0] += 100
@@ -583,6 +610,191 @@ func _test_save_and_settings() -> void:
 	t.eq(screen3.overlay_view.settings_sound, false, "persisted sound setting reloaded")
 	t.eq(screen3.overlay_view.settings_music, false, "persisted music setting reloaded")
 	await _free_screen(screen3, false)
+	_cleanup_save_file(save_path)
+
+
+func _test_level_select_and_progression() -> void:
+	var save_path: String = "user://operator_ui_m4_select_%d.json" % OS.get_process_id()
+	_cleanup_save_file(save_path)
+	var app = await _spawn_app(save_path)
+	var select_view = app.current_view
+	t.check(select_view != null, "app starts on level select screen")
+	t.eq(select_view.vault_mode, false, "level select main mode")
+	t.eq(select_view.card_count(), 18, "level select shows 18 campaign cards")
+	t.eq(str(select_view.display_entry(0)["id"]), "tutorial-01", "first card is tutorial-01")
+	t.eq(str(select_view.display_entry(1)["id"]), "tutorial-02", "second card is tutorial-02")
+	t.check(app.progression.is_unlocked("tutorial-01"), "first level unlocked on select")
+	t.check(not app.progression.is_unlocked("tutorial-02"), "second level locked initially")
+	# Locked card tap does nothing.
+	select_view._handle_pointer(select_view.card_rect_for_index(1).get_center())
+	await process_frame
+	t.check(app.current_view == select_view, "locked card tap does not open level")
+	# Tap first card opens level screen.
+	select_view._handle_pointer(select_view.card_rect_for_index(0).get_center())
+	await process_frame
+	t.check(app.current_view is Control and app.level_screen != null, "unlocked card opens level screen")
+	t.eq(app.active_level_id, "tutorial-01", "active level id set")
+	t.check(app.level_screen.level_path.ends_with("tutorial-01.json"), "active level path opened")
+	t.eq(app.level_screen.mode, UI.READY, "opened level READY")
+	t.check(app.level_screen.vault_available, "unsolved level vault button available")
+	var level_screen = app.level_screen
+	level_screen.instant_animations = true
+	await _play_witness(level_screen)
+	t.eq(level_screen.mode, UI.WON, "tutorial-01 wins")
+	t.eq(level_screen.next_level_id, "tutorial-02", "Next Level set after clean win")
+	t.check(level_screen.overlay_view.next_available, "win panel Next button available")
+	t.check(not level_screen.vault_available, "solved level vault button disabled")
+	var win_panel: Rect2 = level_screen.overlay_view._win_panel_rect()
+	var next_center: Vector2 = level_screen.overlay_view._win_next_center(win_panel)
+	t.eq(level_screen.overlay_view.button_at(next_center), "next", "win Next hit area")
+	level_screen._handle_pointer(next_center)
+	await process_frame
+	t.eq(app.active_level_id, "tutorial-02", "Next Level opens tutorial-02")
+	t.check(app.level_screen != null and app.level_screen.mode == UI.READY, "next level READY")
+	# Forfeit from READY returns to level select with no score.
+	var screen2 = app.level_screen
+	screen2.instant_animations = true
+	var legal2: Array[String] = Core.legal_actions(screen2.level, screen2.state)
+	await screen2.request_dispatch(legal2[0])
+	t.check(screen2.run_timer.is_started(), "dispatch starts timer before forfeit")
+	screen2._on_back_pressed()
+	t.eq(screen2.mode, UI.CONFIRM_FORFEIT, "back opens confirm on level screen")
+	screen2._confirm_forfeit()
+	await process_frame
+	t.check(app.current_view != null and not (app.current_view is Control and app.current_view == screen2), "forfeit returns to level select")
+	t.eq(app.active_level_id, "", "active level cleared on select")
+	var select2 = app.current_view
+	t.eq(select2.card_count(), 18, "main path still shows all non-vaulted levels")
+	t.check(app.progression.is_solved("tutorial-01"), "tutorial-01 remains solved after forfeit")
+	t.check(app.progression.is_unlocked("tutorial-02"), "tutorial-02 unlocked after win")
+	t.check(not app.progression.is_solved("tutorial-02"), "forfeited tutorial-02 not solved")
+	t.check(app.progression.best_score("tutorial-01") > 0, "best score recorded for solved level")
+	await _free_screen(app, true)
+	_cleanup_save_file(save_path)
+
+
+func _test_vault_flow() -> void:
+	var save_path: String = "user://operator_ui_m4_vault_%d.json" % OS.get_process_id()
+	_cleanup_save_file(save_path)
+	var app = await _spawn_app(save_path)
+	var select_view = app.current_view
+	# Open tutorial-01 and Vault from READY.
+	select_view._handle_pointer(select_view.card_rect_for_index(0).get_center())
+	await process_frame
+	var screen = app.level_screen
+	screen.instant_animations = true
+	t.eq(app.active_level_id, "tutorial-01", "vault test opens tutorial-01")
+	var vault_center: Vector2 = screen.overlay_view._hud_vault_center()
+	t.eq(screen.overlay_view.button_at(vault_center), "vault", "READY HUD vault hit area")
+	var legal_v: Array[String] = Core.legal_actions(screen.level, screen.state)
+	await screen.request_dispatch(legal_v[0])
+	t.check(screen.run_timer.is_started(), "timer running before vault")
+	screen._handle_pointer(vault_center)
+	await process_frame
+	t.check(app.current_view != null and app.active_level_id == "", "vault exits to level select")
+	t.check(app.progression.is_vaulted("tutorial-01"), "vaulted flag set on select return")
+	t.check(not app.progression.is_solved("tutorial-01"), "vault does not solve level")
+	t.eq(app.progression.vault_count(), 1, "vault count 1")
+	var select2 = app.current_view
+	t.eq(select2.card_count(), 17, "main path hides vaulted level")
+	t.check(select2.button_at(select2._header_vault_center()) == "vault", "level select vault icon hit")
+	select2._handle_pointer(select2._header_vault_center())
+	await process_frame
+	var vault_view = app.current_view
+	t.eq(vault_view.vault_mode, true, "vault screen mode")
+	t.eq(vault_view.card_count(), 1, "vault screen lists vaulted level")
+	t.eq(str(vault_view.display_entry(0)["id"]), "tutorial-01", "vault card is tutorial-01")
+	t.eq(vault_view.button_at(vault_view._header_back_center()), "back", "vault back hit")
+	vault_view._handle_pointer(vault_view.card_rect_for_index(0).get_center())
+	await process_frame
+	t.eq(app.active_level_id, "tutorial-01", "vault card opens level")
+	var screen2 = app.level_screen
+	screen2.instant_animations = true
+	t.check(screen2.vault_available, "vaulted unsolved level still can be vaulted/replayed")
+	# Win from Vault: marks solved, removes from Vault, unlocks next.
+	await _play_witness(screen2)
+	t.eq(screen2.mode, UI.WON, "vault replay reaches win")
+	t.check(app.progression.is_solved("tutorial-01"), "winning from vault solves level")
+	t.check(not app.progression.is_vaulted("tutorial-01"), "winning from vault removes vault flag")
+	t.eq(app.progression.vault_count(), 0, "vault count clears after solve")
+	t.eq(screen2.next_level_id, "tutorial-02", "next level after vault solve")
+	screen2._on_back_pressed()
+	screen2._confirm_forfeit()
+	await process_frame
+	t.check(app.current_view != null and app.active_level_id == "", "win back returns to level select")
+	var select3 = app.current_view
+	t.eq(select3.card_count(), 18, "solved vaulted level back in main path")
+	# Vault from fail overlay on a doomed branch.
+	app._open_level("medium-03")
+	await process_frame
+	var fail_screen = app.level_screen
+	fail_screen.instant_animations = true
+	t.check(fail_screen != null, "opened medium-03 for fail vault test")
+	await fail_screen.request_dispatch("v4")
+	t.eq(fail_screen.mode, UI.DOOMED_LOSS, "medium-03 losing move reaches early doom")
+	var fail_panel: Rect2 = fail_screen.overlay_view._fail_panel_rect()
+	var fail_vault_center: Vector2 = fail_screen.overlay_view._fail_vault_center(fail_panel)
+	t.eq(fail_screen.overlay_view.button_at(fail_vault_center), "vault", "fail overlay vault hit area")
+	fail_screen._handle_pointer(fail_vault_center)
+	await process_frame
+	t.check(app.active_level_id == "", "vault from fail returns to level select")
+	t.check(app.progression.is_vaulted("medium-03"), "fail-overlay vault sets vaulted")
+	t.check(not app.progression.is_solved("medium-03"), "fail-overlay vault not solved")
+	t.eq(app.progression.vault_count(), 1, "vaulted fail level counted")
+	# Vault ignored during RESOLVING/AUTO_FINISHING.
+	app._open_level("tutorial-02")
+	await process_frame
+	var lock_screen = app.level_screen
+	lock_screen.mode = UI.RESOLVING
+	await lock_screen._request_vault()
+	t.eq(lock_screen.mode, UI.RESOLVING, "vault ignored while RESOLVING")
+	lock_screen.mode = UI.AUTO_FINISHING
+	await lock_screen._request_vault()
+	t.eq(lock_screen.mode, UI.AUTO_FINISHING, "vault ignored while AUTO_FINISHING")
+	t.check(not app.progression.is_vaulted("tutorial-02"), "ignored vault does not alter save")
+	await _free_screen(app, true)
+	_cleanup_save_file(save_path)
+
+	# Animated vault path settles/reset board suction and vault state.
+	var anim_path: String = "user://operator_ui_m4_vault_anim_%d.json" % OS.get_process_id()
+	_cleanup_save_file(anim_path)
+	var anim_screen = await _spawn_screen(Callable(), false, anim_path)
+	anim_screen.animation_speed_scale = 120.0
+	t.eq(anim_screen.mode, UI.READY, "animated vault screen READY")
+	await anim_screen._request_vault()
+	t.eq(anim_screen.mode, UI.MENU, "animated vault returns MENU when standalone")
+	t.eq(anim_screen.board_view.vault_suction, 0.0, "animated vault resets board suction")
+	t.eq(anim_screen.overlay_view.vault_progress, 0.0, "animated vault resets overlay progress")
+	t.eq(bool(anim_screen.save_store.get_level("ui-flow-level").get("vaulted", false)), true, "animated vault persisted")
+	await _free_screen(anim_screen, true)
+	_cleanup_save_file(anim_path)
+
+
+func _test_all_vaulted_select() -> void:
+	var save_path: String = "user://operator_ui_m4_allvault_%d.json" % OS.get_process_id()
+	_cleanup_save_file(save_path)
+	var store = load("res://src/app/save_store.gd").new(save_path)
+	store.load_save()
+	var catalog = load("res://src/app/level_catalog.gd").new()
+	for i in range(catalog.count()):
+		store.set_vaulted(str(catalog.level_entry_at(i)["id"]), true)
+	var app = await _spawn_app(save_path)
+	var select_view = app.current_view
+	t.eq(select_view.vault_mode, false, "all-vaulted main select still shows")
+	t.eq(select_view.card_count(), 0, "all-vaulted main path has no cards")
+	t.eq(select_view.button_at(select_view._header_vault_center()), "vault", "all-vaulted vault button accessible")
+	select_view._handle_pointer(select_view.card_rect_for_index(0).get_center())
+	await process_frame
+	t.check(app.current_view == select_view, "empty all-vaulted main ignores empty grid tap")
+	select_view._handle_pointer(select_view._header_vault_center())
+	await process_frame
+	t.eq(app.current_view.vault_mode, true, "all-vaulted opens Vault screen")
+	t.eq(app.current_view.card_count(), 18, "Vault screen lists all vaulted levels")
+	t.eq(app.current_view.button_at(app.current_view._header_back_center()), "back", "Vault back hit")
+	app.current_view._handle_pointer(app.current_view._header_back_center())
+	await process_frame
+	t.eq(app.current_view.vault_mode, false, "Vault back returns main select")
+	await _free_screen(app, true)
 	_cleanup_save_file(save_path)
 
 
