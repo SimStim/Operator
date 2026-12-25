@@ -783,9 +783,16 @@ func _play_blocked_bump(vehicle_id: String) -> void:
 		return
 	var tscale: float = max(0.05, animation_speed_scale)
 	var move_time: float = clampf(bump_dist / 420.0, 0.08, 0.35) / tscale
-	var tween: Tween = create_tween()
-	tween.tween_property(vv, "position", target_pos, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_property(vv, "position", base_pos, 0.12 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	# Phase 1: the tapped bus drives forward to exact contact. The blocker must
+	# stay still until it is actually bumped.
+	var move_tween: Tween = create_tween()
+	move_tween.tween_property(vv, "position", target_pos, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await move_tween.finished
+	vv.position = target_pos
+	# Phase 2: at contact the blocker starts shaking while the bumped bus backs
+	# off to its original position.
+	var return_tween: Tween = create_tween()
+	return_tween.tween_property(vv, "position", base_pos, 0.12 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	var blocker_base: Vector2 = Vector2.ZERO
 	var shake: Tween = null
 	if blocker != null:
@@ -796,7 +803,7 @@ func _play_blocked_bump(vehicle_id: String) -> void:
 			var sgn: float = 1.0 if i % 2 == 0 else -1.0
 			shake.tween_property(blocker, "position", blocker_base + perp * sgn * 4.0, 0.035 / tscale)
 		shake.tween_property(blocker, "position", blocker_base, 0.035 / tscale)
-	await tween.finished
+	await return_tween.finished
 	if blocker != null:
 		if shake != null and shake.is_running():
 			await shake.finished

@@ -234,6 +234,26 @@ func _test_rejected_feedback() -> void:
 	t.check(not screen.run_timer.is_started(), "animated blocked bump does not start timer")
 	await _free_screen(screen)
 
+	# Bump timing: the blocker stays still while the tapped bus approaches and
+	# only starts shaking at contact when the bumping bus begins backing off.
+	screen = await _spawn_screen(Callable(), false)
+	screen.animation_speed_scale = 0.5
+	level = screen.level
+	var bump_vv: Control = screen._vehicle_views["v3"]
+	var blocker_vv: Control = screen._vehicle_views["v0"]
+	var bump_base: Vector2 = bump_vv.position
+	var blocker_base: Vector2 = blocker_vv.position
+	screen.request_dispatch("v3")
+	await process_frame
+	await create_timer(0.06).timeout
+	t.check(bump_vv.position.distance_to(bump_base) > 0.1, "bumping bus is moving forward before contact")
+	t.check(blocker_vv.position.distance_to(blocker_base) < 0.01, "blocker does not shake before being bumped")
+	var bump_frames: int = await _wait_ui_idle(screen, 1200)
+	t.check(bump_frames < 1200, "slow blocked bump completes")
+	t.check(bump_vv.position.distance_to(bump_base) < 0.01, "bumping bus returns to original spot")
+	t.check(blocker_vv.position.distance_to(blocker_base) < 0.01, "blocker returns to original spot after shake")
+	await _free_screen(screen)
+
 	# Unknown/not-in-garage taps are ignored no-ops.
 	screen = await _spawn_screen()
 	level = screen.level
