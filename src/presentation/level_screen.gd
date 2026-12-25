@@ -53,6 +53,10 @@ var _departure_tweens: Dictionary = {}  # vid -> Tween
 var _departures_in_flight: int = 0
 var _arrivals_in_flight: int = 0
 var _departure_generation: int = 0
+var _active_tweens: Array[Tween] = []
+var _paused_tweens: Array[Tween] = []
+var _animations_paused: bool = false
+var _animation_generation: int = 0
 
 var save_store_override: RefCounted = null
 var save_store: RefCounted = null
@@ -118,6 +122,7 @@ func _ready() -> void:
 	audio_service = AudioService.new()
 	add_child(audio_service)
 	_load_level()
+	set_process(true)
 	resized.connect(_on_resized)
 	if demo_mode:
 		call_deferred("_start_demo_playback")
@@ -255,9 +260,8 @@ func _input(event: InputEvent) -> void:
 
 func _handle_pointer(pos: Vector2) -> void:
 	if demo_mode:
-		if mode == UI.READY or mode == UI.WON:
-			if overlay_view.button_at(pos) == "back":
-				_exit_demo()
+		if overlay_view.button_at(pos) == "back":
+			_exit_demo()
 		return
 	match mode:
 		UI.CONFIRM_FORFEIT, UI.MENU, UI.WON, UI.DEADLOCK_LOSS, UI.DOOMED_LOSS, UI.SETTINGS:
@@ -265,13 +269,21 @@ func _handle_pointer(pos: Vector2) -> void:
 			if button != "":
 				_on_overlay_button(button)
 		UI.RESOLVING:
-			# Taps are never ignored during cascades/animations: queue them and
-			# dispatch one-by-one after the current action finishes.
+			# Top-bar menu buttons always remain active; other taps queue buses.
+			var resolving_hud: String = overlay_view.button_at(pos)
+			if resolving_hud != "":
+				_on_overlay_button(resolving_hud)
+				return
 			var queued_tapped: String = _vehicle_at(pos)
 			if queued_tapped != "":
 				request_dispatch(queued_tapped)
 			return
-		UI.AUTO_FINISHING, UI.VAULTING:
+		UI.AUTO_FINISHING:
+			var auto_hud: String = overlay_view.button_at(pos)
+			if auto_hud != "":
+				_on_overlay_button(auto_hud)
+			return
+		UI.VAULTING:
 			return
 		UI.READY:
 			var hud_button: String = overlay_view.button_at(pos)
@@ -341,12 +353,13 @@ func _on_back_pressed() -> void:
 	if mode == UI.SETTINGS:
 		_close_settings()
 		return
-	if mode == UI.RESOLVING or mode == UI.AUTO_FINISHING or mode == UI.MENU or mode == UI.CONFIRM_FORFEIT or mode == UI.VAULTING:
+	if mode == UI.MENU or mode == UI.CONFIRM_FORFEIT or mode == UI.VAULTING:
 		return
 	_preconfirm_mode = mode
 	_confirm_timer_was_running = run_timer.is_running()
 	if _confirm_timer_was_running:
 		run_timer.pause()
+	_pause_animations()
 	mode = UI.CONFIRM_FORFEIT
 	overlay_view.set_mode(mode)
 
@@ -359,6 +372,7 @@ func _cancel_confirm() -> void:
 		run_timer.resume()
 	_confirm_timer_was_running = false
 	_preconfirm_mode = ""
+	_resume_animations()
 	overlay_view.set_mode(mode)
 	_refresh_overlay_result()
 
@@ -366,6 +380,7 @@ func _cancel_confirm() -> void:
 func _confirm_forfeit() -> void:
 	if mode != UI.CONFIRM_FORFEIT:
 		return
+	_abort_runtime_animations()
 	mode = UI.MENU
 	run_timer.stop()
 	_confirm_timer_was_running = false
@@ -377,7 +392,6 @@ func _confirm_forfeit() -> void:
 	hint_vehicle_id = ""
 	run_outcome = GameState.OUTCOME_ONGOING
 	current_run_assisted = false
-	_clear_dispatch_queue()
 	_feedback_busy = false
 	_clear_hint_visuals(true)
 	_clear_result()
@@ -386,12 +400,13 @@ func _confirm_forfeit() -> void:
 
 
 func _open_settings() -> void:
-	if mode != UI.READY and mode != UI.MENU:
+	if mode != UI.READY and mode != UI.MENU and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING:
 		return
 	_pre_settings_mode = mode
 	_settings_timer_was_running = run_timer.is_running()
 	if _settings_timer_was_running:
 		run_timer.pause()
+	_pause_animations()
 	mode = UI.SETTINGS
 	if save_store != null:
 		var s: Dictionary = save_store.get_settings()
@@ -407,6 +422,7 @@ func _close_settings() -> void:
 		run_timer.resume()
 	_settings_timer_was_running = false
 	_pre_settings_mode = ""
+	_resume_animations()
 	overlay_view.set_mode(mode)
 	if mode == UI.WON or mode == UI.DEADLOCK_LOSS or mode == UI.DOOMED_LOSS:
 		_refresh_overlay_result()
@@ -443,8 +459,12 @@ func _refresh_level_record() -> void:
 
 
 func _restart_level() -> void:
-	if mode == UI.RESOLVING or mode == UI.AUTO_FINISHING or level == null:
+	if level == null:
 		return
+	if mode != UI.READY and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING \
+			and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS and mode != UI.MENU:
+		return
+	_abort_runtime_animations()
 	run_timer.reset()
 	run_outcome = GameState.OUTCOME_ONGOING
 	final_elapsed_ms = 0
@@ -454,11 +474,12 @@ func _restart_level() -> void:
 	hint_vehicle_id = ""
 	current_run_assisted = false
 	_refresh_level_record()
-	_clear_dispatch_queue()
 	_feedback_busy = false
 	last_feedback_kind = ""
 	_preconfirm_mode = ""
 	_confirm_timer_was_running = false
+	_pre_settings_mode = ""
+	_settings_timer_was_running = false
 	_paused_by_background = false
 	board_view.parking_shake_offset = Vector2.ZERO
 	board_view.parking_warning = 0.0
@@ -469,6 +490,61 @@ func _restart_level() -> void:
 	_apply_state_to_view(initial)
 	_clear_result()
 	overlay_view.set_mode(mode)
+
+
+func _make_tween() -> Tween:
+	var tw: Tween = create_tween()
+	_active_tweens.append(tw)
+	tw.finished.connect(_on_tween_finished.bind(tw))
+	return tw
+
+
+func _on_tween_finished(tw: Tween) -> void:
+	_active_tweens.erase(tw)
+
+
+func _pause_animations() -> void:
+	if _animations_paused:
+		return
+	_animations_paused = true
+	_paused_tweens.clear()
+	for tw in _active_tweens:
+		if tw != null and tw.is_valid() and tw.is_running():
+			tw.pause()
+			_paused_tweens.append(tw)
+
+
+func _resume_animations() -> void:
+	if not _animations_paused:
+		return
+	_animations_paused = false
+	for tw in _paused_tweens:
+		if tw != null and tw.is_valid():
+			tw.play()
+	_paused_tweens.clear()
+
+
+func _cleanup_transient_tokens() -> void:
+	if board_view == null:
+		return
+	for child in board_view.get_children():
+		if child is TouristToken:
+			child.queue_free()
+
+
+func _abort_runtime_animations() -> void:
+	## Cancel every in-flight tween/coroutine cleanly for immediate Restart,
+	## Vault or forfeit. Coroutines check `_animation_generation` after awaits.
+	_animation_generation += 1
+	_animations_paused = false
+	_paused_tweens.clear()
+	for tw in _active_tweens:
+		if tw != null and tw.is_valid():
+			tw.kill()
+	_active_tweens.clear()
+	_cleanup_transient_tokens()
+	_clear_dispatch_queue()
+	_feedback_busy = false
 
 
 func _clear_dispatch_queue() -> void:
@@ -494,7 +570,7 @@ func _cancel_all_departures() -> void:
 
 func _wait_until_road_clear_for_arrival() -> void:
 	while is_inside_tree() and (
-		_departures_in_flight > 0 or _arrivals_in_flight > 0 or not _departing_vehicles.is_empty()
+		_animations_paused or _departures_in_flight > 0 or _arrivals_in_flight > 0 or not _departing_vehicles.is_empty()
 	):
 		await get_tree().process_frame
 
@@ -527,7 +603,7 @@ func _run_departure_animation(vid: String, speed: float, generation: int) -> voi
 		_departing_vehicles.erase(vid)
 		return
 	while is_inside_tree() and generation == _departure_generation \
-			and (_departures_in_flight > 0 or _arrivals_in_flight > 0):
+			and (_animations_paused or _departures_in_flight > 0 or _arrivals_in_flight > 0):
 		await get_tree().process_frame
 	if not is_inside_tree() or generation != _departure_generation:
 		if generation == _departure_generation:
@@ -544,7 +620,7 @@ func _run_departure_animation(vid: String, speed: float, generation: int) -> voi
 	var out_center := Vector2(-vv.size.x * 0.85 - 40.0, lane_center.y)
 	var drive_dist: float = max(1.0, lane_center.distance_to(out_center))
 	var drive_time: float = max(0.25, drive_dist / 520.0) / speed
-	var tw: Tween = create_tween()
+	var tw: Tween = _make_tween()
 	tw.tween_property(vv, "position", lane_center - vv.size * 0.5, rev_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(vv, "rotation", deg_to_rad(180.0), turn_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(vv, "position", out_center - vv.size * 0.5, drive_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -652,7 +728,7 @@ func _start_pre_exit_visual(vehicle_id: String, state_before: RefCounted) -> boo
 	_visual_vehicle_state[vehicle_id] = {"location": "transit", "bay": -1, "onboard": 0}
 	_pre_exit_vehicles[vehicle_id] = true
 	vv.set_hint_highlight(false)
-	var tw: Tween = create_tween()
+	var tw: Tween = _make_tween()
 	_pre_exit_tweens[vehicle_id] = tw
 	tw.tween_property(vv, "position", out_pos, _garage_exit_duration(vv, vec, tscale)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.finished.connect(_on_pre_exit_finished.bind(vehicle_id, tw))
@@ -662,7 +738,7 @@ func _start_pre_exit_visual(vehicle_id: String, state_before: RefCounted) -> boo
 func _exit_demo() -> void:
 	if not demo_mode:
 		return
-	_clear_dispatch_queue()
+	_abort_runtime_animations()
 	demo_mode = false
 	level_select_requested.emit()
 
@@ -707,10 +783,17 @@ func request_dispatch(vehicle_id: String) -> void:
 		return
 	_clear_hint_visuals(true)
 	_dispatch_processing = true
+	var gen: int = _animation_generation
 	await _execute_fresh_dispatch(vehicle_id)
-	while mode == UI.READY and not _dispatch_queue.is_empty():
+	if gen != _animation_generation:
+		return
+	while gen == _animation_generation and mode == UI.READY and not _dispatch_queue.is_empty():
 		var entry: Dictionary = _dispatch_queue.pop_front()
 		await _execute_queued_entry(entry)
+		if gen != _animation_generation:
+			return
+	if gen != _animation_generation:
+		return
 	if mode != UI.READY:
 		_dispatch_queue.clear()
 	_dispatch_processing = false
@@ -790,8 +873,11 @@ func _run_dispatch_result(
 	skip_garage_exit: bool,
 	cue_already_played: bool
 ) -> void:
+	var gen: int = _animation_generation
 	if not result.ok:
 		await _handle_rejected_action(vehicle_id, result)
+		if gen != _animation_generation:
+			return
 		sequence_finished.emit()
 		return
 
@@ -814,6 +900,8 @@ func _run_dispatch_result(
 	_apply_visuals_to_board()
 
 	await _play_events(result.events, skip_garage_exit)
+	if gen != _animation_generation:
+		return
 	_apply_state_to_view(result.state_after)
 
 	if outcome == GameState.OUTCOME_AUTO_FINISH:
@@ -822,6 +910,8 @@ func _run_dispatch_result(
 		var auto_res = Core.auto_finish(level, result.state_after)
 		if auto_res.ok:
 			await _play_auto_finish(auto_res, result.state_after)
+			if gen != _animation_generation:
+				return
 			_apply_state_to_view(auto_res.state_after)
 			await _finish_run(GameState.OUTCOME_WIN)
 		else:
@@ -833,6 +923,8 @@ func _run_dispatch_result(
 	elif outcome == GameState.OUTCOME_DOOMED_LOSS:
 		await _finish_run(GameState.OUTCOME_DOOMED_LOSS)
 	else:
+		if gen != _animation_generation:
+			return
 		mode = UI.READY
 		overlay_view.set_mode(mode)
 		_refresh_overlay_result()
@@ -884,7 +976,7 @@ func _animate_frank_quip(serial: int) -> void:
 	if overlay_view == null:
 		return
 	var tscale: float = max(0.05, animation_speed_scale)
-	var tw: Tween = create_tween()
+	var tw: Tween = _make_tween()
 	tw.tween_property(overlay_view, "frank_progress", 1.0, 0.14 / tscale).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await tw.finished
 	await get_tree().create_timer(2.2 / tscale).timeout
@@ -936,12 +1028,17 @@ func _request_next_level() -> void:
 func _request_vault() -> void:
 	if demo_mode:
 		return
-	if mode != UI.READY and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS:
+	if mode != UI.READY and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING \
+			and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS:
 		return
-	if not vault_available or level == null or state == null or _feedback_busy:
+	if not vault_available or level == null or state == null:
 		return
 	if run_timer.is_running() or run_timer.is_paused():
 		run_timer.stop()
+	_abort_runtime_animations()
+	# Snap to the last applied logical state so the suction starts from a clean
+	# board even if Vault was pressed mid-cascade.
+	_apply_state_to_view(state)
 	_feedback_busy = true
 	_clear_hint_visuals(true)
 	if audio_service != null:
@@ -954,7 +1051,7 @@ func _request_vault() -> void:
 	board_view.queue_redraw()
 	if not instant_animations:
 		var tscale: float = max(0.05, animation_speed_scale)
-		var tw: Tween = create_tween()
+		var tw: Tween = _make_tween()
 		tw.set_parallel(true)
 		tw.tween_property(overlay_view, "vault_progress", 1.0, 0.55 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.tween_property(board_view, "vault_suction", 1.0, 0.55 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -994,13 +1091,17 @@ func _finish_vault() -> void:
 
 
 func _finish_run(outcome: int) -> void:
+	var gen: int = _animation_generation
 	var elapsed_at_finish: int = run_timer.elapsed_ms()
 	# Let any still-driving full buses finish leaving the viewport before the
 	# result/fail overlay appears; boarding has already finished continuously.
 	while is_inside_tree() and (
-		not _departing_vehicles.is_empty() or _departures_in_flight > 0 or _arrivals_in_flight > 0
+		_animations_paused or not _departing_vehicles.is_empty()
+		or _departures_in_flight > 0 or _arrivals_in_flight > 0
 	):
 		await get_tree().process_frame
+	if gen != _animation_generation:
+		return
 	_dispatch_queue.clear()
 	_preview_state = null
 	_preview_terminal = false
@@ -1064,6 +1165,7 @@ func _handle_rejected_action(vehicle_id: String, result: RefCounted) -> void:
 
 
 func _play_blocked_bump(vehicle_id: String) -> void:
+	var gen: int = _animation_generation
 	_feedback_busy = true
 	var fb: Dictionary = Core.blocked_feedback(level, state, vehicle_id)
 	if not bool(fb.get("ok", false)) or not bool(fb.get("blocked", false)):
@@ -1088,34 +1190,41 @@ func _play_blocked_bump(vehicle_id: String) -> void:
 	var move_time: float = clampf(bump_dist / 420.0, 0.08, 0.35) / tscale
 	# Phase 1: the tapped bus drives forward to exact contact. The blocker must
 	# stay still until it is actually bumped.
-	var move_tween: Tween = create_tween()
+	var move_tween: Tween = _make_tween()
 	move_tween.tween_property(vv, "position", target_pos, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await move_tween.finished
+	if gen != _animation_generation:
+		return
 	vv.position = target_pos
 	# Phase 2: at contact the blocker starts shaking while the bumped bus backs
 	# off to its original position.
-	var return_tween: Tween = create_tween()
+	var return_tween: Tween = _make_tween()
 	return_tween.tween_property(vv, "position", base_pos, 0.12 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	var blocker_base: Vector2 = Vector2.ZERO
 	var shake: Tween = null
 	if blocker != null:
 		blocker_base = blocker.position
 		var perp := Vector2(-vec.y, vec.x)
-		shake = create_tween()
+		shake = _make_tween()
 		for i in range(4):
 			var sgn: float = 1.0 if i % 2 == 0 else -1.0
 			shake.tween_property(blocker, "position", blocker_base + perp * sgn * 4.0, 0.035 / tscale)
 		shake.tween_property(blocker, "position", blocker_base, 0.035 / tscale)
 	await return_tween.finished
+	if gen != _animation_generation:
+		return
 	if blocker != null:
 		if shake != null and shake.is_running():
 			await shake.finished
+		if gen != _animation_generation:
+			return
 		blocker.position = blocker_base
 	vv.position = base_pos
 	_feedback_busy = false
 
 
 func _play_parking_full(vehicle_id: String) -> void:
+	var gen: int = _animation_generation
 	_feedback_busy = true
 	var vv: Control = _vehicle_views.get(vehicle_id)
 	if vv == null:
@@ -1129,22 +1238,28 @@ func _play_parking_full(vehicle_id: String) -> void:
 	var base_pos: Vector2 = vv.position
 	var nudge: Vector2 = Vector2(0.0, -22.0)
 	var tscale2: float = max(0.05, animation_speed_scale)
-	var tween: Tween = create_tween()
+	var tween: Tween = _make_tween()
 	tween.tween_property(vv, "position", base_pos + nudge, 0.08 / tscale2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(vv, "position", base_pos, 0.12 / tscale2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	var shake: Tween = create_tween()
+	var shake: Tween = _make_tween()
 	shake.tween_property(board_view, "parking_shake_offset", Vector2(8, 0), 0.04 / tscale2)
 	shake.tween_property(board_view, "parking_shake_offset", Vector2(-8, 0), 0.06 / tscale2)
 	shake.tween_property(board_view, "parking_shake_offset", Vector2(6, 0), 0.05 / tscale2)
 	shake.tween_property(board_view, "parking_shake_offset", Vector2.ZERO, 0.05 / tscale2)
-	var warn: Tween = create_tween()
+	var warn: Tween = _make_tween()
 	warn.tween_property(board_view, "parking_warning", 1.0, 0.05 / tscale2)
 	warn.tween_property(board_view, "parking_warning", 0.0, 0.15 / tscale2)
 	await tween.finished
+	if gen != _animation_generation:
+		return
 	if shake.is_running():
 		await shake.finished
+	if gen != _animation_generation:
+		return
 	if warn.is_running():
 		await warn.finished
+	if gen != _animation_generation:
+		return
 	board_view.parking_shake_offset = Vector2.ZERO
 	board_view.parking_warning = 0.0
 	vv.position = base_pos
@@ -1152,9 +1267,12 @@ func _play_parking_full(vehicle_id: String) -> void:
 
 
 func _play_events(events: Array, auto_finish_phase: bool) -> void:
+	var gen: int = _animation_generation
 	var total: int = events.size()
 	var boarding_step: int = 0
 	for i in range(total):
+		if gen != _animation_generation:
+			return
 		var ev: Dictionary = events[i]
 		var ev_type: String = str(ev.get("type", ""))
 		var speed: float = 1.0
@@ -1183,6 +1301,8 @@ func _play_events(events: Array, auto_finish_phase: bool) -> void:
 				_start_vehicle_departure(ev, speed)
 			"outcome_changed":
 				pass
+		if gen != _animation_generation:
+			return
 		board_view.queue_redraw()
 	board_view.highlight_slot = -1
 	board_view.queue_redraw()
@@ -1190,6 +1310,7 @@ func _play_events(events: Array, auto_finish_phase: bool) -> void:
 
 
 func _animate_vehicle_dispatched(ev: Dictionary, auto_finish_phase: bool, speed: float) -> void:
+	var gen: int = _animation_generation
 	var vid: String = str(ev.get("vehicle_id", ""))
 	var bay: int = int(ev.get("bay", 0))
 	var idx: int = level.vehicle_index(vid)
@@ -1213,14 +1334,20 @@ func _animate_vehicle_dispatched(ev: Dictionary, auto_finish_phase: bool, speed:
 		var exit_distance: float = _garage_exit_travel_distance(vv, vec)
 		var out_pos: Vector2 = vv.position + vec * exit_distance
 		vv.set_hint_highlight(false)
-		var move_tween: Tween = create_tween()
+		var move_tween: Tween = _make_tween()
 		move_tween.tween_property(vv, "position", out_pos, _garage_exit_duration(vv, vec, speed)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		await move_tween.finished
+		if gen != _animation_generation:
+			return
 		vv.visible = false
 		await _wait(0.07 / speed)
+		if gen != _animation_generation:
+			return
 	# Terminal arrival waits until any departing bus has cleared the viewport
 	# (road clear), then appears from the fixed right side in the drive lane.
 	await _wait_until_road_clear_for_arrival()
+	if gen != _animation_generation:
+		return
 	_arrivals_in_flight += 1
 	var target_center: Vector2 = vis["center"]
 	var target_size: Vector2 = vis["size"]
@@ -1241,15 +1368,19 @@ func _animate_vehicle_dispatched(ev: Dictionary, auto_finish_phase: bool, speed:
 	vv.queue_redraw()
 	var lane_dist: float = max(1.0, start_center.distance_to(approach_center))
 	var lane_time: float = clampf(lane_dist / 520.0, 0.22, 0.85) / speed
-	var lane_tween: Tween = create_tween()
+	var lane_tween: Tween = _make_tween()
 	lane_tween.tween_property(vv, "position", approach_center - target_size * 0.5, lane_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	await lane_tween.finished
+	if gen != _animation_generation:
+		return
 	var park_time: float = 0.30 / speed
-	var park_tween: Tween = create_tween()
+	var park_tween: Tween = _make_tween()
 	park_tween.set_parallel(true)
 	park_tween.tween_property(vv, "position", target_center - target_size * 0.5, park_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	park_tween.tween_property(vv, "rotation", target_rot, park_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	await park_tween.finished
+	if gen != _animation_generation:
+		return
 	vv.position = target_center - target_size * 0.5
 	vv.rotation = target_rot
 	_arrivals_in_flight = max(0, _arrivals_in_flight - 1)
@@ -1298,6 +1429,7 @@ func _place_vehicle_in_garage(vv: Control, vehicle_index: int) -> void:
 	vv.queue_redraw()
 
 func _animate_tourist_boarded(ev: Dictionary, speed: float) -> void:
+	var gen: int = _animation_generation
 	var slot: int = int(ev.get("slot", -1))
 	var vid: String = str(ev.get("vehicle_id", ""))
 	var color: String = str(ev.get("color", ""))
@@ -1321,18 +1453,21 @@ func _animate_tourist_boarded(ev: Dictionary, speed: float) -> void:
 		var center_in_board: Vector2 = board_view.get_global_transform_with_canvas().affine_inverse() * vv_global_center
 		var target: Vector2 = center_in_board - Vector2(d, d) * 0.5
 		var move_time: float = 0.24 / speed
-		var tween: Tween = create_tween()
+		var tween: Tween = _make_tween()
 		tween.set_parallel(true)
 		tween.tween_property(token, "position", target, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 		tween.tween_property(token, "modulate", Color(1, 1, 1, 0), 0.06 / speed).set_delay(max(0.0, move_time - 0.05 / speed))
 		await tween.finished
 		if is_instance_valid(token):
 			token.queue_free()
+		if gen != _animation_generation:
+			return
 	else:
 		await _wait(0.12 / speed)
 
 
 func _animate_slot_refilled(ev: Dictionary, speed: float) -> void:
+	var gen: int = _animation_generation
 	var slot: int = int(ev.get("slot", -1))
 	var color: String = str(ev.get("color", ""))
 	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot) if slot >= 0 else Rect2()
@@ -1365,26 +1500,31 @@ func _animate_slot_refilled(ev: Dictionary, speed: float) -> void:
 		token.position = source_center - Vector2(d, d) * 0.5
 		board_view.add_child(token)
 		var move_time: float = 0.16 / speed
-		var tween: Tween = create_tween()
+		var tween: Tween = _make_tween()
 		tween.tween_property(token, "position", slot_rect.get_center() - Vector2(d, d) * 0.5, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 		await tween.finished
 		if is_instance_valid(token):
 			token.queue_free()
+		if gen != _animation_generation:
+			return
 		_visual_waiting[slot] = color
 		_apply_visuals_to_board()
 	else:
 		await _wait(0.10 / speed)
+		if gen != _animation_generation:
+			return
 	board_view.highlight_slot = -1
 	board_view.queue_redraw()
 
 
 func _play_auto_finish(auto_result: RefCounted, trigger_state: RefCounted) -> void:
+	var gen: int = _animation_generation
 	var remaining_ids: Array[String] = []
 	for i in range(level.vehicles.size()):
 		if (trigger_state.garage_mask & (1 << i)) != 0:
 			remaining_ids.append(level.vehicles[i].id)
 	if not instant_animations and not remaining_ids.is_empty():
-		var tween: Tween = create_tween()
+		var tween: Tween = _make_tween()
 		tween.set_parallel(true)
 		var any: bool = false
 		var tscale_af: float = max(0.05, animation_speed_scale)
@@ -1406,6 +1546,8 @@ func _play_auto_finish(auto_result: RefCounted, trigger_state: RefCounted) -> vo
 			any = true
 		if any:
 			await tween.finished
+		if gen != _animation_generation:
+			return
 	for vid2 in remaining_ids:
 		var vv2: Control = _vehicle_views.get(vid2)
 		if vv2 != null:
@@ -1420,7 +1562,14 @@ func _play_auto_finish(auto_result: RefCounted, trigger_state: RefCounted) -> vo
 func _wait(seconds: float) -> void:
 	if instant_animations:
 		return
-	await get_tree().create_timer(seconds / max(0.05, animation_speed_scale)).timeout
+	var remaining: float = seconds / max(0.05, animation_speed_scale)
+	var gen: int = _animation_generation
+	while remaining > 0.0 and is_inside_tree() and gen == _animation_generation:
+		if _animations_paused:
+			await get_tree().process_frame
+			continue
+		await get_tree().process_frame
+		remaining -= get_process_delta_time()
 
 
 func _apply_state_to_view(new_state: RefCounted) -> void:

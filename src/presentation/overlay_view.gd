@@ -256,21 +256,29 @@ func _menu_play_radius() -> float:
 	return clampf(min(size.x, size.y) * 0.17, 48.0, 110.0)
 
 
+func _hud_action_at(pos: Vector2) -> String:
+	var m: Dictionary = _metrics()
+	var r: float = float(m["hud_radius"])
+	if _hud_button_rect(_hud_back_center(), r * 1.2).has_point(pos):
+		return "back"
+	if demo_mode:
+		return ""
+	if _hud_button_rect(_hud_restart_center(), r * 1.2).has_point(pos):
+		return "restart"
+	if _hud_button_rect(_hud_settings_center(), r * 1.2).has_point(pos):
+		return "settings"
+	if vault_available and _hud_button_rect(_hud_vault_center(), _hud_vault_radius() * 1.15).has_point(pos):
+		return "vault"
+	return ""
+
+
 func button_at(pos: Vector2) -> String:
 	match mode:
-		UI.READY:
-			var m: Dictionary = _metrics()
-			var r: float = float(m["hud_radius"])
-			if _hud_button_rect(_hud_back_center(), r * 1.2).has_point(pos):
-				return "back"
-			if demo_mode:
-				return ""
-			if _hud_button_rect(_hud_restart_center(), r * 1.2).has_point(pos):
-				return "restart"
-			if _hud_button_rect(_hud_settings_center(), r * 1.2).has_point(pos):
-				return "settings"
-			if vault_available and _hud_button_rect(_hud_vault_center(), _hud_vault_radius() * 1.15).has_point(pos):
-				return "vault"
+		UI.READY, UI.RESOLVING, UI.AUTO_FINISHING:
+			# Top-bar menu buttons stay tappable during cascades/animations.
+			var hud: String = _hud_action_at(pos)
+			if hud != "":
+				return hud
 		UI.WON:
 			var win_panel: Rect2 = _win_panel_rect()
 			var layout: Dictionary = _panel_button_layout(win_panel)
@@ -326,7 +334,7 @@ func _draw() -> void:
 			_draw_hud(true)
 			_draw_frank_quip()
 		UI.RESOLVING, UI.AUTO_FINISHING:
-			_draw_hud(false)
+			_draw_hud(true)
 		UI.WON:
 			_draw_win()
 		UI.DEADLOCK_LOSS, UI.DOOMED_LOSS:

@@ -182,6 +182,7 @@ func _initialize() -> void:
 	await _test_vault_flow()
 	await _test_all_vaulted_select()
 	await _test_call_frank_and_scoring()
+	await _test_top_bar_always_active()
 	await _test_audio_and_coverage()
 	await _test_continuous_boarding_and_road_clear()
 	await _test_demo_mode()
@@ -411,7 +412,11 @@ func _test_input_locks() -> void:
 	screen.request_dispatch(legal_now[0])
 	t.eq(screen.mode, UI.RESOLVING, "dispatch enters RESOLVING")
 	screen._on_back_pressed()
-	t.eq(screen.mode, UI.RESOLVING, "Back ignored while RESOLVING")
+	t.eq(screen.mode, UI.CONFIRM_FORFEIT, "Back button active during RESOLVING opens confirm")
+	t.check(screen._animations_paused, "confirm pauses cascade animations")
+	screen._cancel_confirm()
+	t.eq(screen.mode, UI.RESOLVING, "cancel resumes RESOLVING cascade")
+	t.check(not screen._animations_paused, "cancel resumes animations")
 	await _wait_ui_idle(screen)
 	screen.mode = UI.AUTO_FINISHING
 	screen.overlay_view.set_mode(UI.AUTO_FINISHING)
@@ -420,7 +425,9 @@ func _test_input_locks() -> void:
 	await process_frame
 	t.eq(Core.canonical_key(level, screen.state), key_lock, "dispatch ignored while AUTO_FINISHING")
 	screen._on_back_pressed()
-	t.eq(screen.mode, UI.AUTO_FINISHING, "Back ignored while AUTO_FINISHING")
+	t.eq(screen.mode, UI.CONFIRM_FORFEIT, "Back button active during AUTO_FINISHING opens confirm")
+	screen._cancel_confirm()
+	t.eq(screen.mode, UI.AUTO_FINISHING, "cancel returns AUTO_FINISHING")
 	await _free_screen(screen)
 
 	# Immediate garage exit visual for a queued tap: bus starts moving out of
@@ -827,17 +834,31 @@ func _test_vault_flow() -> void:
 	t.check(app.progression.is_vaulted("medium-03"), "fail-overlay vault sets vaulted")
 	t.check(not app.progression.is_solved("medium-03"), "fail-overlay vault not solved")
 	t.eq(app.progression.vault_count(), 1, "vaulted fail level counted")
-	# Vault ignored during RESOLVING/AUTO_FINISHING.
+	# Top-bar Vault remains active during RESOLVING/AUTO_FINISHING.
 	app._open_level("tutorial-02")
 	await process_frame
 	var lock_screen = app.level_screen
+	lock_screen.instant_animations = true
 	lock_screen.mode = UI.RESOLVING
-	await lock_screen._request_vault()
-	t.eq(lock_screen.mode, UI.RESOLVING, "vault ignored while RESOLVING")
-	lock_screen.mode = UI.AUTO_FINISHING
-	await lock_screen._request_vault()
-	t.eq(lock_screen.mode, UI.AUTO_FINISHING, "vault ignored while AUTO_FINISHING")
-	t.check(not app.progression.is_vaulted("tutorial-02"), "ignored vault does not alter save")
+	lock_screen.overlay_view.set_mode(UI.RESOLVING)
+	t.eq(lock_screen.overlay_view.button_at(lock_screen.overlay_view._hud_vault_center()), "vault", "vault HUD active while RESOLVING")
+	lock_screen._handle_pointer(lock_screen.overlay_view._hud_vault_center())
+	await process_frame
+	await process_frame
+	t.check(app.active_level_id == "", "vault during RESOLVING exits to select")
+	t.check(app.progression.is_vaulted("tutorial-02"), "vault during RESOLVING marks vaulted")
+	app._open_level("tutorial-03")
+	await process_frame
+	var auto_screen = app.level_screen
+	auto_screen.instant_animations = true
+	auto_screen.mode = UI.AUTO_FINISHING
+	auto_screen.overlay_view.set_mode(UI.AUTO_FINISHING)
+	t.eq(auto_screen.overlay_view.button_at(auto_screen.overlay_view._hud_vault_center()), "vault", "vault HUD active while AUTO_FINISHING")
+	auto_screen._handle_pointer(auto_screen.overlay_view._hud_vault_center())
+	await process_frame
+	await process_frame
+	t.check(app.active_level_id == "", "vault during AUTO_FINISHING exits to select")
+	t.check(app.progression.is_vaulted("tutorial-03"), "vault during AUTO_FINISHING marks vaulted")
 	await _free_screen(app, true)
 	_cleanup_save_file(save_path)
 
@@ -1008,6 +1029,52 @@ func _test_call_frank_and_scoring() -> void:
 	t.check(not any_highlight, "no-charge Frank call highlights no bus")
 	await _free_screen(screen, false)
 	_cleanup_save_file(save_path)
+
+
+func _test_top_bar_always_active() -> void:
+	var now: Array = [0]
+	var clock := func() -> int: return int(now[0])
+	var screen = await _spawn_screen(clock, false)
+	screen.animation_speed_scale = 1.0
+	var level = screen.level
+	screen.request_dispatch("v0")
+	await process_frame
+	t.eq(screen.mode, UI.RESOLVING, "top-bar test enters RESOLVING")
+	var ov = screen.overlay_view
+	t.eq(ov.button_at(ov._hud_back_center()), "back", "back HUD active during cascade")
+	t.eq(ov.button_at(ov._hud_restart_center()), "restart", "restart HUD active during cascade")
+	t.eq(ov.button_at(ov._hud_settings_center()), "settings", "settings HUD active during cascade")
+	t.eq(ov.button_at(ov._hud_vault_center()), "vault", "vault HUD active during cascade")
+	# Settings opens and pauses the cascade, then resumes it on close.
+	screen._handle_pointer(ov._hud_settings_center())
+	t.eq(screen.mode, UI.SETTINGS, "settings opens from RESOLVING")
+	t.check(screen._animations_paused, "settings pauses cascade animations")
+	t.check(screen.run_timer.is_paused(), "settings pauses hidden timer during cascade")
+	screen._handle_pointer(ov._settings_close_center())
+	t.eq(screen.mode, UI.RESOLVING, "settings close resumes RESOLVING")
+	t.check(not screen._animations_paused, "settings close resumes animations")
+	t.check(screen.run_timer.is_running(), "settings close resumes timer")
+	# Restart immediately aborts a long cascade and rebuilds the initial board.
+	screen._handle_pointer(ov._hud_restart_center())
+	await process_frame
+	t.eq(screen.mode, UI.READY, "restart during cascade returns READY immediately")
+	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, Core.initial_state(level)), "restart during cascade resets core state")
+	t.check(not screen.run_timer.is_started(), "restart during cascade resets timer")
+	t.check(not screen._dispatch_processing, "restart during cascade clears processing flag")
+	t.check(screen._dispatch_queue.is_empty(), "restart during cascade clears tap queue")
+	t.check(screen._departing_vehicles.is_empty(), "restart during cascade clears departures")
+	_assert_visual_sync(screen, "restart during cascade")
+	# AUTO_FINISHING HUD is active too; restart aborts it cleanly.
+	screen.mode = UI.AUTO_FINISHING
+	ov.set_mode(UI.AUTO_FINISHING)
+	t.eq(ov.button_at(ov._hud_restart_center()), "restart", "restart HUD active during AUTO_FINISHING")
+	t.eq(ov.button_at(ov._hud_settings_center()), "settings", "settings HUD active during AUTO_FINISHING")
+	screen._handle_pointer(ov._hud_restart_center())
+	await process_frame
+	t.eq(screen.mode, UI.READY, "restart during AUTO_FINISHING returns READY")
+	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, Core.initial_state(level)), "restart during AUTO_FINISHING resets core state")
+	_assert_visual_sync(screen, "restart during auto-finishing")
+	await _free_screen(screen)
 
 
 func _test_audio_and_coverage() -> void:
