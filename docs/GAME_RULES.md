@@ -1,8 +1,8 @@
 # Operator — Game Rules v1
 
-**Status:** frozen for the first prototype (`rulesVersion = 1`).
+**Status:** frozen for the first prototype (`rulesVersion = 1`). Pre-implementation revision 2026-12-24 adds exit-corridor clarification, auto-finish, loss-board preservation and the text-free UX goal. No implementation or levels existed before this revision.
 
-These rules are the single source of truth for the game, the solver, the level validator and the level generator. Any change to a rule requires a new `rulesVersion` and a full re-solve and re-verification of every level. The implementation must not contain a second, informal copy of these rules.
+These rules are the single source of truth for the game, the solver, the level validator and the level generator. Any change to a rule after implementation starts requires a new `rulesVersion` and a full re-solve and re-verification of every level. The implementation must not contain a second, informal copy of these rules.
 
 ---
 
@@ -11,22 +11,24 @@ These rules are the single source of truth for the game, the solver, the level v
 | Term | Meaning |
 | --- | --- |
 | **Tourist** | A single waiting passenger with exactly one colour. |
-| **Colour** | A logical destination/colour identifier. Colours are data, not hard-coded art. |
+| **Colour** | A logical destination/colour identifier. Colours are theme-independent data; active themes map them to display colours and symbols. |
 | **Queue** | A vertical column of tourists at the top of the screen. Front/next tourist first. |
 | **Feed stream** | The merged, deterministic sequence of tourists produced by the queues and the level's feed pattern. |
 | **Waiting slot** | One place in the horizontal waiting row. Each slot holds zero or one tourist. |
 | **Waiting row** | All waiting slots of the level, in visual left-to-right order. Position has no gameplay effect. |
-| **Vehicle (bus)** | A car, minibus, coaster, school bus, etc. with one colour and a seat capacity. |
+| **Vehicle (bus)** | A car, minibus, coaster, long bus, double-decker, etc. with one colour and a seat capacity. |
 | **Garage** | The Rush Hour-style area at the bottom holding all not-yet-dispatched vehicles. |
+| **Exit corridor** | A straight-line path from a vehicle's garage footprint to one edge of the playfield (`left`, `right`, `up` or `down`) that the level allows that vehicle to use. |
 | **Exit-only** | Garage vehicles can only leave to parking; they cannot be moved inside the garage or returned to it. |
-| **Blocker** | A vehicle that must leave the garage before another vehicle's exit path is clear. |
-| **Unblocked** | A garage vehicle with no remaining blockers. |
+| **Blocker** | A remaining garage vehicle whose footprint intersects an exit corridor, making that corridor impassable. |
+| **Unblocked** | A garage vehicle with at least one clear (unobstructed) exit corridor. |
 | **Parking bay** | One space in the parking area. It can hold one parked vehicle of any size. |
 | **Parked vehicle** | A dispatched vehicle that has not yet filled. |
 | **Departed vehicle** | A full vehicle that has permanently left the game. |
 | **Dispatch** | The player's only action: sending one unblocked vehicle from the garage to a free parking bay. |
 | **Cascade** | The complete automatic boarding/refill/departure resolution triggered by a dispatch. |
 | **Remaining seats** | `capacity - onboard` for a parked vehicle. |
+| **Auto-finish** | A shortcut triggered when every remaining move is guaranteed to win: all remaining garage vehicles are unblocked and fit in free parking bays. The game sends them all itself. |
 
 ---
 
@@ -37,8 +39,8 @@ A level defines:
 - `W` waiting slots (`W >= 1`).
 - `P` parking bays. Content targets the band 4–7; the exact value is level data.
 - One or more queues and a cyclic `feedPattern` of queue indices.
-- One or more vehicle definitions, each with a colour, capacity, garage identity, and blocker list.
-- A palette mapping logical colour IDs to display colours.
+- One or more vehicle definitions, each with a colour, capacity, garage footprint and allowed exit corridors.
+- A theme/palette mapping logical colour IDs to display colours and symbols. Themes do not affect rules.
 
 Before the first move, the game builds the feed stream and fills the board:
 
@@ -71,9 +73,11 @@ Every valid level must satisfy all of the following:
 - For every colour `c`: `sum(capacity of vehicles of colour c) == count(tourists of colour c in the feed)`.
 - Every tourist colour has at least one vehicle of that colour, and every vehicle colour has at least one tourist.
 - `W <= N`; every vehicle capacity is a positive integer.
-- Blockers are existing vehicle IDs, no vehicle lists itself as a blocker, and the blocker graph is acyclic (see section 7).
-- Every vehicle can eventually become unblocked; no closed blocker cycle exists.
+- Every vehicle has at least one allowed exit corridor. For each corridor, `exitPaths` lists every other vehicle whose footprint intersects it. Referenced IDs exist and contain no duplicates or self-references.
+- **Peeling invariant:** repeatedly removing unblocked vehicles (those with at least one clear exit corridor) must eventually remove every vehicle. Equivalently, every non-empty subset of garage vehicles contains at least one unblocked vehicle (see section 7).
+- `exitPaths` and the garage layout agree: footprints do not overlap, lie inside the garage, and every allowed corridor produces exactly its listed blockers.
 - There is at least one winning dispatch sequence. This is proven offline and checked by the validator.
+- The **initial state does not already satisfy the auto-finish condition** (section 6.2). Levels must require at least one real player decision.
 
 ---
 
@@ -81,20 +85,20 @@ Every valid level must satisfy all of the following:
 
 The player may dispatch a garage vehicle if and only if:
 
-1. The vehicle is **unblocked** (none of its blockers remain in the garage), and
+1. The vehicle is **unblocked** (at least one allowed exit corridor has no remaining blockers), and
 2. At least one parking bay is free.
 
 A legal dispatch does the following:
 
-1. The vehicle leaves the garage.
+1. The vehicle leaves the garage along a clear exit corridor, driving straight off the screen edge. There is no fixed exit gate or target spot in the garage. The route after leaving the screen is not shown; the vehicle reappears in orderly fashion in the parking area.
 2. It occupies any free bay; bays are interchangeable. Visually a free bay is selected deterministically (for example, leftmost free bay).
 3. It becomes the newest parked vehicle and starts with zero tourists onboard.
 4. The boarding cascade (section 4) runs to completion.
-5. The outcome (section 6) is evaluated.
+5. The next state/outcome (section 6) is evaluated.
 
-A blocked vehicle or a dispatch when parking is full is not a legal action and does nothing. It does not start the timer.
+A blocked vehicle or a dispatch when parking is full is not a legal action and does not change game state or start the timer. It still produces short presentation-only feedback (section 4.4).
 
-The first legal dispatch starts the level timer. The timer runs until the level reaches a terminal outcome (win, deadlock loss or early doom loss).
+The first legal dispatch starts the level timer. The timer runs until the level reaches a terminal outcome (win, auto-finish trigger, immediate deadlock loss or early doom loss).
 
 There is no separate "load" or "unload" action, no recall, no undo and no hint action.
 
@@ -143,10 +147,19 @@ The rules engine resolves the entire dispatch in one deterministic step and prod
 - Animation duration and frame rate never influence the game state.
 - The player cannot add a vehicle to parking while a cascade is playing out.
 - Because no new player action can interleave with a cascade, the only ordering decisions are the explicit priority rule in section 4 and the fixed resolution order above.
+- Blocked-tap and parking-full feedback animations (section 4.4) are presentation-only and never create core events or alter `GameState`.
+
+### 4.4 Blocked-tap and rejection feedback
+
+When the player taps a vehicle that cannot be dispatched, the presentation layer gives immediate visual feedback without changing the board or starting the timer:
+
+- **Blocked vehicle:** the tapped vehicle pulls briefly along one of its blocked exit corridors, bumps into the nearest blocking vehicle on that corridor and returns to its parking spot. The bumped vehicle shakes/vibrates briefly. If several exit corridors are blocked, presentation picks one deterministically (for example the first blocked corridor in layout order, or the one with the nearest blocker); the exact choice is cosmetic and must not leak into the core.
+- **Parking full:** a different short cue shows that parking is the problem (for example the vehicle nudges toward the full parking area while the bays/parking indicator shakes). It must be distinguishable from the blocked-vehicle bump.
+- Input is ignored for the short duration of the feedback animation; the feedback never triggers a cascade, changes state, or affects the timer.
 
 ---
 
-## 5. Waiting row and queue presentation
+## 5. Waiting row, queues and text-free presentation
 
 - Each waiting slot contains zero or one tourist.
 - A tourist may wait in any slot; slot position does not affect matching or boarding.
@@ -154,12 +167,19 @@ The rules engine resolves the entire dispatch in one deterministic step and prod
 - Vertical queues display the not-yet-drawn feed tourists grouped by their source queue. The front tourist of each queue is nearest the waiting row. When a tourist is drawn, that queue visually shifts toward the waiting row and deeper tourists are revealed.
 - There is no separate "hidden queue" mechanic. The feed stream is fixed; the top of the queues simply limits what the player can see ahead.
 - The HUD never shows exact tourist counts, seat counts, queue lengths or bus counts. Levels never contain decoy vehicles.
+- **Text-free intent:** the in-play interface uses icons, numbers and visual feedback rather than instructions or labels. Reading rules is taught by tutorial levels and an optional auto-playing demo mode (section 6.6). Store, legal and platform text is outside the game rules and may be localised separately.
+- **Feedback explains blocks:** tapping a blocked vehicle uses section 4.4 so the player can see which vehicle is in the way without text.
 
 ---
 
-## 6. Outcomes
+## 6. Outcomes and obvious-win shortcut
 
-After the cascade ends, exactly one of the following outcomes is applied.
+After the cascade ends, the following checks are applied in order:
+
+1. Win (section 6.1).
+2. Auto-finish trigger (section 6.2).
+3. Immediate deadlock loss (section 6.3).
+4. Early doom loss (section 6.4).
 
 ### 6.1 Win
 
@@ -167,7 +187,27 @@ After the cascade ends, exactly one of the following outcomes is applied.
 
 Because per-colour vehicle capacity equals per-colour tourist count, this is equivalent to the whole board being empty: waiting row empty, queue feed exhausted, parking empty, garage empty.
 
-### 6.2 Immediate deadlock loss
+### 6.2 Auto-finish (obvious-win shortcut)
+
+At rest after a cascade, if the level is not yet won and:
+
+1. at least one vehicle remains in the garage,
+2. **every** remaining garage vehicle is unblocked, and
+3. the number of free parking bays is at least the number of vehicles remaining in the garage,
+
+then the position is an **auto-finish** state.
+
+Why it is guaranteed to win: all remaining vehicles can be dispatched immediately; after that every not-yet-departed vehicle is parked, so no further parking space can ever be needed. For each colour, the remaining free seats across parked vehicles equal the remaining tourists of that colour, so boarding can never stop before every tourist is served. The order of the remaining dispatches cannot change the outcome.
+
+Behaviour:
+
+- The timer stops immediately when auto-finish is detected; time spent watching the auto-finish animation does not count.
+- The game automatically sends every remaining garage vehicle to parking at the same time (overlapped animation), lets the boarding cascade play out, and declares a **Win**. No further player input is required.
+- Auto-finish is a presentation/automation shortcut over legal dispatches, not a new player action or a different win condition.
+- An initial level state must not satisfy the auto-finish condition (section 2.2); levels must require at least one player decision.
+- The solver still treats the game with normal single dispatches; auto-finish only skips moves whose outcome is already forced. A solver witness may still list the full dispatch order for validation.
+
+### 6.3 Immediate deadlock loss
 
 **Immediate deadlock loss:** the level is not won and no legal dispatch exists.
 
@@ -178,33 +218,49 @@ A legal dispatch exists if and only if the garage has an unblocked vehicle and a
 
 At the end of a cascade, no parked vehicle is eligible to board. If parking is full at that point, no waiting tourist can board any parked vehicle. This is the primary deadlock case described in the game concept.
 
-### 6.3 Early doom loss
+### 6.4 Early doom loss
 
-**Early doom loss:** the level is not won, legal dispatches still exist, but the exact solver determines that the current state has no winning continuation.
+**Early doom loss:** the level is not won, auto-finish has not triggered, legal dispatches still exist, but the exact solver determines that the current state has no winning continuation.
 
-- Early doom is evaluated after every cascade, before accepting the next player input.
+- Early doom is evaluated before accepting the next player input, after checking win, auto-finish and immediate deadlock.
 - It is declared only when the exact solver returns "not winnable" for the current state. Heuristics, depth limits and "looks stuck" guesses are forbidden for this decision.
 - The solver uses the real feed stream, including tourists not yet visible to the player.
 - The engine and solver share the same rules implementation, so the result is exact for the level's `rulesVersion`.
-- A doomed state ends the run immediately with a "No way to finish" message and a Restart action.
+- A doomed state ends the run immediately in the logical sense; its visual handling follows section 6.5.
 
-### 6.4 Outcomes and scoring
+### 6.5 Loss presentation and preservation of the final board
+
+- On any loss (immediate deadlock or early doom), any cascade animation already in progress plays out to completion first.
+- The failure notice appears as a compact overlay/modal over the **upper part of the screen** (for example over the queue region), leaving the waiting row, parking area and garage visible. The player can study the final board and understand the bad move.
+- The level is **not reset automatically**. The board stays frozen until the player explicitly chooses Restart (which rebuilds the initial state), or leaves via Back. Gameplay input other than Restart/Back is ignored.
+- The timer stops at the logical loss outcome, not after the overlay animation. Failed runs score nothing.
+- The same preservation rule applies to immediate deadlock and early doom. Text-free fail symbols/icons may replace prose; the board must remain inspectable.
+
+### 6.6 Demo mode (presentation aid)
+
+- An optional demo/attract mode may play a stored or freshly solved level automatically from its initial state using the solver witness, without player input. It does not affect saved progress, scores or leaderboards, and the player can exit it at any time.
+- Demo mode is a presentation feature for teaching the loop without text; it adds no gameplay rules and does not alter solvability.
+
+### 6.7 Outcomes and scoring
 
 - Only a win can produce a score.
 - A failed run (deadlock or early doom) produces no score and stops the timer.
 - The timer does not stop when the player merely pauses to think.
+- Auto-finish stops the timer at trigger time, before its animation; the auto-play animation never reduces the score.
 
 ---
 
-## 7. Garage and blocker invariants
+## 7. Garage, exit corridors and invariants
 
 - The garage is **exit-only**. A vehicle can only be dispatched to a free parking bay. It cannot move within the garage, move back to the garage, or be removed other than by dispatching it.
-- Every garage vehicle has a fixed set of blockers. It is unblocked if and only if none of its blockers are still in the garage.
-- Parked and departed vehicles never block garage vehicles.
-- The blocker relation is static for the level and must be a directed acyclic graph (DAG). A cycle is invalid level data and must be rejected before play.
-- **Unblocked invariant:** in every reachable state with a non-empty garage, at least one garage vehicle is unblocked. A DAG guarantees this for every subset of remaining vehicles: every non-empty subset has a vehicle with no blockers inside the subset.
-- Level validation must also verify that blockers are visually consistent with the garage layout. A debug overlay should display each vehicle's exit path and blockers.
-- The invariant applies at every point in play, including after all earlier vehicles have departed. A configuration where the last two vehicles mutually block each other is invalid and must never ship.
+- A vehicle leaves along an allowed **exit corridor**: a straight-line path from its footprint in the direction of one playfield edge (`left`, `right`, `up` or `down`). Levels may allow every edge (the default "any side" chaos) or restrict a vehicle's allowed exit directions to fit its visual orientation; the allowed set is level/layout data.
+- Any other remaining garage vehicle whose footprint intersects a corridor blocks that corridor. Parked and departed vehicles never block garage vehicles.
+- A vehicle is **unblocked** if and only if at least one of its allowed exit corridors has no remaining blockers. Removing vehicles can only clear corridors, never create new blockers; blocking is static and monotonic.
+- There is no fixed exit gate, no parking-lot target spot and no requirement to show the route from the garage edge to the parking area. A dispatched vehicle drives straight off-screen along a clear corridor and reappears in orderly fashion in the parking area.
+- **Unblocked invariant:** in every reachable state with a non-empty garage, at least one garage vehicle is unblocked. Equivalently, every non-empty subset of the initial garage vehicles contains at least one unblocked vehicle. Level validation computes this by **peeling**: repeatedly remove unblocked vehicles; if any vehicle remains, the level is invalid.
+- A single corridor per vehicle reduces to the classic static blocker DAG (acyclic prerequisite graph). Multiple allowed corridors ("any side clear") are the general case and use the same peeling check.
+- Level validation must verify that corridors, footprints and `exitPaths` agree and are visually consistent. A debug overlay displays every vehicle's exit corridors, clear/blocked state and nearest blocker.
+- The invariant applies at every point in play, including after earlier vehicles have departed. A configuration where the last two vehicles mutually block each other on every allowed corridor is invalid and must never ship.
 
 ---
 
@@ -213,9 +269,10 @@ At the end of a cascade, no parked vehicle is eligible to board. If parking is f
 ### 8.1 Timer
 
 - Starts on the first legal dispatch (not on level load, setup animations or invalid taps).
-- Stops on win, immediate deadlock loss or early doom loss.
-- Pauses while the app is backgrounded and while the back-button confirmation modal is open.
+- Stops on win, auto-finish trigger, immediate deadlock loss or early doom loss.
+- Pauses while the app is backgrounded and while the back-button confirmation dialog is open.
 - Is never displayed as a countdown or running clock during play. Elapsed time may be shown on the result screen.
+- Auto-finish animation time is not counted.
 - The final score's time component is bounded and secondary (see section 9).
 
 ### 8.2 Restart
@@ -224,13 +281,14 @@ At the end of a cascade, no parked vehicle is eligible to board. If parking is f
 - It rebuilds the exact initial state from the immutable level definition, resets the timer and clears all outcomes and animations.
 - Restart does not skip or alter any rule.
 - Restart resets the run's timer; no partial run is saved.
+- Losses never reset the level automatically; Restart is always an explicit choice.
 
 ### 8.3 Leaving a level and process death
 
 - There is no mid-level save. No progress inside an unfinished level is persisted.
-- Android back button during a level opens a confirmation modal that warns the current run will be forfeited. Confirming returns to the level-select/main screen with no score; cancelling resumes the run.
+- Android back button during a level opens a confirmation dialog warning that the current run will be forfeited. Confirming returns to the level-select/main screen with no score; cancelling resumes the run.
 - If the app goes to the background and the operating system keeps the process alive, returning resumes the in-memory run with the timer paused. If the process is killed, the unfinished run is lost.
-- After a win or loss, the outcome panel is modal; the run cannot be continued.
+- After a win, the result panel is modal. After a loss, the compact fail notice is shown over the upper part of the screen and the board remains visible and inspectable; no gameplay action is accepted, and only Restart/Back leave that state.
 
 ---
 
@@ -241,6 +299,7 @@ The exact formula is deliberately tuned later, but the contract is fixed now:
 - A level's **base score** depends on its pre-calculated difficulty and the amount of content served (number of tourists / vehicles as designed). Base score is fixed per level version.
 - Completion speed contributes a bounded multiplier of **5–20%** on top of the base. Slow completion never reduces the score below the base.
 - Failed runs score nothing.
+- Auto-finish stops the timer at trigger time; the auto-play animation time is excluded from score calculation.
 - The result screen shows the score breakdown (base, time multiplier, total).
 - Only the final score and identifying/version metadata are saved locally:
   - `levelId`
@@ -248,22 +307,22 @@ The exact formula is deliberately tuned later, but the contract is fixed now:
   - `rulesVersion`
   - `scoreVersion`
 - Individual scoring factors do not need to be persisted.
-- Per-level best score and solved status are saved locally; online sync is a later, offline-first enhancement.
+- Per-level best score and solved status are saved locally; online sync is a later, paid-edition, offline-first enhancement.
 
 ---
 
-## 10. Explicitly out of scope for v1
+## 10. Explicitly out of scope for rules version 1
 
-The following are intentionally not part of rules version 1:
+The following are intentionally not part of gameplay rules version 1:
 
 - Undo, hints, cheats, boosters, extra "special delivery" vehicles or any paid solution.
 - Recall or early departure of a parked vehicle.
 - Mid-level save/resume.
-- Online leaderboards, accounts, cloud sync or any network requirement.
-- Ads, purchases or monetisation of any kind.
-- Colour-blind icon overlays, alternate palettes and other accessibility themes. (Logical colour IDs and palette data are kept separate from day one so these can be added later.)
+- Online leaderboards, accounts, cloud sync or any network requirement (later; leaderboards are planned as a paid-edition feature).
+- Ads, consumable purchases, subscriptions or pay-to-win mechanics. The planned free/paid **editions** share these rules; paid edition content and leaderboard gating are app/build-layer concerns covered in the implementation plan, not core gameplay rules.
+- Full themes and alternate renderers: colour-blind/symbol-only accessibility themes, Commodore 64-style 16-colour pixel theme, ZX Spectrum-style 8-colour + bright theme, ASCII/Hack-style icon theme, and other palettes. Logical colour IDs and theme mapping are kept separate from day one so these can be added later.
 - Cosmetic tourist facial expressions and annoyance animations.
-- Landscape orientation, tablet-specific layouts or non-Android platforms.
+- Landscape orientation, tablet-specific layouts, and PC/Steam/other platform builds in v1. Desktop/Steam is a later target using the same rules core.
 
 ---
 
@@ -274,10 +333,12 @@ A level is accepted into the game only if all checks pass under `rulesVersion`:
 - [ ] Schema is valid and IDs are unique.
 - [ ] `sum(capacity) == total tourists`.
 - [ ] Per-colour vehicle capacity equals per-colour tourist count.
-- [ ] Every colour used by tourists and vehicles is in the palette and is used on both sides.
+- [ ] Every colour used by tourists and vehicles is in the theme mapping and is used on both sides.
 - [ ] All capacities are positive integers.
-- [ ] Blocker graph is acyclic and every vehicle can become unblocked.
-- [ ] At least one unblocked vehicle exists in the initial state.
+- [ ] Every vehicle has at least one allowed exit corridor; footprints lie inside the garage and do not overlap.
+- [ ] `exitPaths` lists the exact intersecting garage vehicles for every corridor; all references are valid, with no duplicates or self-references.
+- [ ] Peeling removes every vehicle; at least one vehicle is unblocked in the initial state.
+- [ ] The initial state does **not** satisfy the auto-finish condition.
 - [ ] `W >= 1`, `P >= 1`, and the configured parameter bounds for the level's tier are respected.
 - [ ] Feed stream consumes every queue exactly once.
 - [ ] At least one winning solution exists; the stored witness replays to a win through the exact game rules.
