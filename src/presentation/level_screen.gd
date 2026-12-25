@@ -504,6 +504,32 @@ func _on_pre_exit_finished(vid: String, tw: Tween) -> void:
 		vv.queue_redraw()
 
 
+func _garage_exit_travel_distance(vv: Control, vec: Vector2) -> float:
+	## Distance the vehicle centre must travel to leave the clipped CRT screen
+	## along `vec` (plus half the view diagonal so the body is fully clipped).
+	var screen_rect: Rect2 = board_view.garage_screen_rect()
+	var center_board: Vector2 = _garage_layer.position + vv.position + vv.pivot_offset
+	var t: float = INF
+	if vec.x > 0.0001:
+		t = min(t, (screen_rect.end.x - center_board.x) / vec.x)
+	elif vec.x < -0.0001:
+		t = min(t, (screen_rect.position.x - center_board.x) / vec.x)
+	if vec.y > 0.0001:
+		t = min(t, (screen_rect.end.y - center_board.y) / vec.y)
+	elif vec.y < -0.0001:
+		t = min(t, (screen_rect.position.y - center_board.y) / vec.y)
+	if t == INF or t < 0.0:
+		t = 0.0
+	return max(24.0, t + vv.size.length() * 0.5 + 12.0)
+
+
+func _garage_exit_duration(vv: Control, vec: Vector2, time_scale: float) -> float:
+	# Match the blocked-bump drive speed (420 logical px/s, QUAD EASE_IN) so a
+	# departing bus accelerates out of the garage at the same feel.
+	var dist: float = _garage_exit_travel_distance(vv, vec)
+	return max(0.12, dist / 420.0) / max(0.05, time_scale)
+
+
 func _start_pre_exit_visual(vehicle_id: String, state_before: RefCounted) -> bool:
 	## A queued legal dispatch starts leaving the garage immediately on tap,
 	## like the overlapped exits of auto-play; its parking arrival is played
@@ -526,9 +552,7 @@ func _start_pre_exit_visual(vehicle_id: String, state_before: RefCounted) -> boo
 	if bool(clear_res.get("ok", false)):
 		angle_deg = int(clear_res.get("angle", angle_deg))
 	var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
-	var metrics: Dictionary = board_view.layout_metrics()
-	var garage_rect: Rect2 = metrics["garage_rect"]
-	var exit_distance: float = garage_rect.size.length() + vv.size.length() + 100.0
+	var exit_distance: float = _garage_exit_travel_distance(vv, vec)
 	var out_pos: Vector2 = vv.position + vec * exit_distance
 	var tscale: float = max(0.05, animation_speed_scale)
 	_visual_vehicle_state[vehicle_id] = {"location": "transit", "bay": -1, "onboard": 0}
@@ -536,7 +560,7 @@ func _start_pre_exit_visual(vehicle_id: String, state_before: RefCounted) -> boo
 	vv.set_hint_highlight(false)
 	var tw: Tween = create_tween()
 	_pre_exit_tweens[vehicle_id] = tw
-	tw.tween_property(vv, "position", out_pos, 0.18 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(vv, "position", out_pos, _garage_exit_duration(vv, vec, tscale)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.finished.connect(_on_pre_exit_finished.bind(vehicle_id, tw))
 	return true
 
@@ -1033,10 +1057,10 @@ func _play_events(events: Array, auto_finish_phase: bool) -> void:
 		var ev: Dictionary = events[i]
 		var ev_type: String = str(ev.get("type", ""))
 		var speed: float = 1.0
-		if i >= 16:
-			speed = 2.0
-		elif i >= 8:
+		if i >= 24:
 			speed = 1.5
+		elif i >= 12:
+			speed = 1.25
 		speed *= max(0.05, animation_speed_scale)
 		match ev_type:
 			"vehicle_dispatched":
@@ -1083,16 +1107,14 @@ func _animate_vehicle_dispatched(ev: Dictionary, auto_finish_phase: bool, speed:
 		if bool(clear_res.get("ok", false)):
 			angle_deg = int(clear_res.get("angle", angle_deg))
 		var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
-		var metrics: Dictionary = board_view.layout_metrics()
-		var garage_rect: Rect2 = metrics["garage_rect"]
-		var exit_distance: float = garage_rect.size.length() + vv.size.length() + 100.0
+		var exit_distance: float = _garage_exit_travel_distance(vv, vec)
 		var out_pos: Vector2 = vv.position + vec * exit_distance
 		vv.set_hint_highlight(false)
 		var move_tween: Tween = create_tween()
-		move_tween.tween_property(vv, "position", out_pos, 0.18 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		move_tween.tween_property(vv, "position", out_pos, _garage_exit_duration(vv, vec, speed)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		await move_tween.finished
 		vv.visible = false
-		await _wait(0.04 / speed)
+		await _wait(0.07 / speed)
 	# Terminal arrival: appear from the fixed right side in the drive lane,
 	# heading west, slide to the bay approach and turn 45 degrees nose-in.
 	var target_center: Vector2 = vis["center"]
@@ -1113,14 +1135,15 @@ func _animate_vehicle_dispatched(ev: Dictionary, auto_finish_phase: bool, speed:
 	vv.visible = true
 	vv.queue_redraw()
 	var lane_dist: float = max(1.0, start_center.distance_to(approach_center))
-	var lane_time: float = clampf(lane_dist / 1700.0, 0.07, 0.18) / speed
+	var lane_time: float = clampf(lane_dist / 520.0, 0.22, 0.85) / speed
 	var lane_tween: Tween = create_tween()
 	lane_tween.tween_property(vv, "position", approach_center - target_size * 0.5, lane_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	await lane_tween.finished
+	var park_time: float = 0.30 / speed
 	var park_tween: Tween = create_tween()
 	park_tween.set_parallel(true)
-	park_tween.tween_property(vv, "position", target_center - target_size * 0.5, 0.12 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	park_tween.tween_property(vv, "rotation", target_rot, 0.12 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	park_tween.tween_property(vv, "position", target_center - target_size * 0.5, park_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	park_tween.tween_property(vv, "rotation", target_rot, park_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	await park_tween.finished
 	vv.position = target_center - target_size * 0.5
 	vv.rotation = target_rot
@@ -1182,7 +1205,7 @@ func _animate_tourist_boarded(ev: Dictionary, speed: float) -> void:
 	var vv: Control = _vehicle_views.get(vid)
 	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot) if slot >= 0 else Rect2()
 	if vv != null and vv.visible and slot >= 0:
-		var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.62
+		var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
 		var token: Control = TouristToken.new()
 		token.color_id = color
 		token.size = Vector2(d, d)
@@ -1191,27 +1214,60 @@ func _animate_tourist_boarded(ev: Dictionary, speed: float) -> void:
 		var vv_global_center: Vector2 = vv.get_global_transform_with_canvas() * (vv.size * 0.5)
 		var center_in_board: Vector2 = board_view.get_global_transform_with_canvas().affine_inverse() * vv_global_center
 		var target: Vector2 = center_in_board - Vector2(d, d) * 0.5
+		var move_time: float = 0.24 / speed
 		var tween: Tween = create_tween()
-		tween.tween_property(token, "position", target, 0.06 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tween.parallel().tween_property(token, "modulate", Color(1, 1, 1, 0), 0.06 / speed)
+		tween.set_parallel(true)
+		tween.tween_property(token, "position", target, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		tween.tween_property(token, "modulate", Color(1, 1, 1, 0), 0.06 / speed).set_delay(max(0.0, move_time - 0.05 / speed))
 		await tween.finished
 		if is_instance_valid(token):
 			token.queue_free()
 	else:
-		await _wait(0.05 / speed)
+		await _wait(0.12 / speed)
 
 
 func _animate_slot_refilled(ev: Dictionary, speed: float) -> void:
 	var slot: int = int(ev.get("slot", -1))
 	var color: String = str(ev.get("color", ""))
+	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot) if slot >= 0 else Rect2()
+	var source_queue: int = -1
+	if _visual_feed_cursor >= 0 and _visual_feed_cursor < level.feed_sources.size():
+		source_queue = int(level.feed_sources[_visual_feed_cursor])
+	var source_center: Vector2 = slot_rect.get_center() if slot >= 0 else Vector2.ZERO
+	if source_queue >= 0:
+		source_center = board_view.queue_token_center(source_queue, 0)
+	# Keep the waiting slot visually empty until the refill tourist arrives from
+	# the supplying queue's front position.
 	if slot >= 0 and slot < _visual_waiting.size():
-		_visual_waiting[slot] = color
+		_visual_waiting[slot] = ""
 		board_view.highlight_slot = slot
 	_visual_feed_cursor = min(_visual_feed_cursor + 1, level.feed_stream.size())
 	_visual_queues_remaining = _compute_queues_remaining(_visual_feed_cursor)
 	_apply_visuals_to_board()
-	if not instant_animations:
-		await _wait(0.04 / speed)
+	if instant_animations:
+		if slot >= 0 and slot < _visual_waiting.size():
+			_visual_waiting[slot] = color
+			_apply_visuals_to_board()
+		board_view.highlight_slot = -1
+		board_view.queue_redraw()
+		return
+	if slot >= 0 and slot < _visual_waiting.size():
+		var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
+		var token: Control = TouristToken.new()
+		token.color_id = color
+		token.size = Vector2(d, d)
+		token.position = source_center - Vector2(d, d) * 0.5
+		board_view.add_child(token)
+		var move_time: float = 0.16 / speed
+		var tween: Tween = create_tween()
+		tween.tween_property(token, "position", slot_rect.get_center() - Vector2(d, d) * 0.5, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		await tween.finished
+		if is_instance_valid(token):
+			token.queue_free()
+		_visual_waiting[slot] = color
+		_apply_visuals_to_board()
+	else:
+		await _wait(0.10 / speed)
 	board_view.highlight_slot = -1
 	board_view.queue_redraw()
 
@@ -1237,19 +1293,21 @@ func _animate_vehicle_departed(ev: Dictionary, speed: float) -> void:
 	var back_dir := Vector2(cos(deg_to_rad(45.0)), sin(deg_to_rad(45.0)))
 	var reverse_dist: float = max(0.0, (lane_y - center.y) / max(0.001, back_dir.y))
 	var lane_center: Vector2 = center + back_dir * reverse_dist
-	var rev_time: float = clampf(reverse_dist / 1000.0, 0.08, 0.20) / speed
+	var rev_time: float = clampf(reverse_dist / 420.0, 0.18, 0.55) / speed
 	var rev_tween: Tween = create_tween()
 	rev_tween.tween_property(vv, "position", lane_center - vv.size * 0.5, rev_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	await rev_tween.finished
 	vv.position = lane_center - vv.size * 0.5
 	# Swing to face left/west.
 	var turn_tween: Tween = create_tween()
-	turn_tween.tween_property(vv, "rotation", deg_to_rad(180.0), 0.09 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	turn_tween.tween_property(vv, "rotation", deg_to_rad(180.0), 0.20 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	await turn_tween.finished
 	vv.rotation = deg_to_rad(180.0)
 	var out_center := Vector2(-vv.size.x * 0.85 - 40.0, lane_center.y)
+	var drive_dist: float = max(1.0, lane_center.distance_to(out_center))
+	var drive_time: float = max(0.25, drive_dist / 520.0) / speed
 	var drive_tween: Tween = create_tween()
-	drive_tween.tween_property(vv, "position", out_center - vv.size * 0.5, 0.19 / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	drive_tween.tween_property(vv, "position", out_center - vv.size * 0.5, drive_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await drive_tween.finished
 	vv.visible = false
 	vv.modulate = Color.WHITE
@@ -1266,8 +1324,7 @@ func _play_auto_finish(auto_result: RefCounted, trigger_state: RefCounted) -> vo
 		var tween: Tween = create_tween()
 		tween.set_parallel(true)
 		var any: bool = false
-		var metrics: Dictionary = board_view.layout_metrics()
-		var garage_rect: Rect2 = metrics["garage_rect"]
+		var tscale_af: float = max(0.05, animation_speed_scale)
 		for vid in remaining_ids:
 			var vv: Control = _vehicle_views.get(vid)
 			if vv == null or not vv.visible:
@@ -1278,9 +1335,9 @@ func _play_auto_finish(auto_result: RefCounted, trigger_state: RefCounted) -> vo
 			if bool(clear_res.get("ok", false)):
 				angle_deg = int(clear_res.get("angle", angle_deg))
 			var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
-			var exit_distance: float = garage_rect.size.length() + vv.size.length() + 100.0
+			var exit_distance: float = _garage_exit_travel_distance(vv, vec)
 			var out_pos: Vector2 = vv.position + vec * exit_distance
-			var af_duration: float = 0.38 / max(0.05, animation_speed_scale)
+			var af_duration: float = _garage_exit_duration(vv, vec, tscale_af)
 			tween.tween_property(vv, "position", out_pos, af_duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			tween.tween_property(vv, "modulate:a", 0.0, af_duration)
 			any = true

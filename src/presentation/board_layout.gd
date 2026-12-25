@@ -13,6 +13,10 @@ const TERMINAL_HEADING_DEG: float = 225.0
 const TERMINAL_ENTRY_HEADING_DEG: float = 180.0
 const TERMINAL_EXIT_HEADING_DEG: float = 180.0
 const TERMINAL_ANGLE_RAD: float = PI * 0.25
+## Fixed logical diameter for every queue tourist (M5 behavior fix): queue
+## columns do not shrink tokens as the feed grows; overflow simply stays out
+## of the visible queue area above the billboard/tokens rect.
+const QUEUE_TOKEN_DIAMETER: float = 22.0
 
 
 static func layout_metrics(board_size: Vector2) -> Dictionary:

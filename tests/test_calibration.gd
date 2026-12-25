@@ -33,6 +33,7 @@ static func _rects_overlap(a: Rect2, b: Rect2, eps: float = 0.01) -> bool:
 
 static func run(t) -> void:
 	t.begin("calibration")
+	t.eq(BoardLayout.QUEUE_TOKEN_DIAMETER, 22.0, "queue tourist diameter is fixed independent of feed length")
 	# Frozen vehicle capacity table + loader checks.
 	var types_res: Dictionary = VehicleTypes.load_file("res://data/vehicle_types.json")
 	t.check(bool(types_res.get("ok", false)), "frozen vehicle_types.json loads")
