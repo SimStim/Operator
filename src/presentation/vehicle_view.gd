@@ -130,7 +130,7 @@ func _draw_ink_symbol(roof: Rect2) -> void:
 	var sym_size: float = min(roof.size.y * 0.30, roof.size.x * 0.16)
 	if sym_size < 1.8:
 		return
-	TokenArt.draw_ink_shape(self, roof.get_center(), max(1.6, sym_size), logical_color, Palette.WHITE)
+	TokenArt.draw_ink_shape(self, roof.get_center(), max(1.6, sym_size), logical_color, Palette.ON_INK)
 
 
 func _draw_direction_features(body: Rect2, ink: Color, ink_dark: Color) -> void:

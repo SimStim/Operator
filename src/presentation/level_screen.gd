@@ -18,6 +18,7 @@ const BoardView = preload("res://src/presentation/board_view.gd")
 const VehicleView = preload("res://src/presentation/vehicle_view.gd")
 const OverlayView = preload("res://src/presentation/overlay_view.gd")
 const GarageFxView = preload("res://src/presentation/garage_fx.gd")
+const CrtMonitorView = preload("res://src/presentation/crt_monitor_view.gd")
 const TouristToken = preload("res://src/presentation/tourist_token.gd")
 const Palette = preload("res://src/themes/default_palette.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
@@ -33,6 +34,7 @@ signal next_level_requested(level_id: String)
 signal level_select_requested
 signal vault_screen_requested
 signal level_vaulted(level_id: String)
+signal idle_timeout
 
 var level_path: String = DEFAULT_LEVEL_PATH
 var save_path: String = SaveStore.DEFAULT_PATH
@@ -42,14 +44,15 @@ var timer_clock: Callable = Callable()
 var last_feedback_kind: String = ""
 var demo_mode: bool = false
 var demo_loop: bool = true
-var auto_play_idle_seconds: float = 5.0
+var auto_play_idle_seconds: float = 15.0
 var _demo_internal_call: bool = false
 var _auto_play_active: bool = false
 var _demo_playback_serial: int = 0
 var _demo_idle_elapsed: float = 0.0
 const PASS_WAVE_SECONDS: float = 0.16
 const BOARDING_FLIGHT_SECONDS: float = 0.72
-const REFILL_FLIGHT_SECONDS: float = 0.48
+const REFILL_FLIGHT_SECONDS: float = 0.48 / 1.5
+const QUEUE_SHIFT_SECONDS: float = 0.20 / 1.5
 const DEMO_HIGHLIGHT_SECONDS: float = 0.65
 const AUTO_RESOLVE_SPEED_MULTIPLIER: float = 3.0
 
@@ -115,12 +118,15 @@ var overlay_view: Control = null
 var audio_service: Node = null
 var _garage_layer: Control = null
 var _garage_fx: Control = null
+var _garage_monitor: Control = null
 var _parking_layer: Control = null
 var _vehicle_views: Dictionary = {}
 var _visual_vehicle_state: Dictionary = {}
 var _visual_waiting: Array[String] = []
 var _visual_feed_cursor: int = 0
 var _visual_queues_remaining: Array = []
+var _followup_visual_queue: Array = []
+var _followup_visual_worker_running: bool = false
 var _feedback_busy: bool = false
 var _preconfirm_mode: String = ""
 var _confirm_timer_was_running: bool = false
@@ -151,6 +157,7 @@ func _ready() -> void:
 	_frank_quips = FrankQuips.new()
 	audio_service = AudioService.new()
 	add_child(audio_service)
+	Palette.apply_settings(save_store.get_settings())
 	_load_level()
 	set_process(true)
 	resized.connect(_on_resized)
@@ -168,6 +175,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if demo_mode:
 		_process_demo_idle(delta)
+	else:
+		_process_level_idle(delta)
 	if not perf_probe_enabled:
 		return
 	_perf_frames += 1
@@ -209,6 +218,8 @@ func _load_level() -> void:
 	board_view.add_child(_garage_layer)
 	_garage_fx = GarageFxView.new()
 	board_view.add_child(_garage_fx)
+	_garage_monitor = CrtMonitorView.new()
+	board_view.add_child(_garage_monitor)
 	_parking_layer = Control.new()
 	_parking_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board_view.add_child(_parking_layer)
@@ -231,7 +242,8 @@ func _load_level() -> void:
 		overlay_view.set_settings(
 			bool(saved_settings.get("sound", true)),
 			bool(saved_settings.get("music", true)),
-			bool(saved_settings.get("autoPlay", true))
+			bool(saved_settings.get("autoPlay", true)),
+			str(saved_settings.get("theme", "system"))
 		)
 		if audio_service != null:
 			audio_service.configure(bool(saved_settings.get("sound", true)), bool(saved_settings.get("music", true)))
@@ -272,11 +284,15 @@ func _notification(what: int) -> void:
 		_on_back_pressed()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		_app_paused = true
+		_demo_idle_elapsed = 0.0
 		if not _paused_by_background and mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT and mode != UI.SETTINGS and mode != UI.ABOUT and mode != UI.VAULTING and run_timer != null and run_timer.is_running():
 			run_timer.pause()
 			_paused_by_background = true
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_app_paused = false
+		_demo_idle_elapsed = 0.0
+		if save_store != null and Palette.apply_settings(save_store.get_settings()) and is_inside_tree():
+			Palette.redraw_tree(get_tree().root)
 		if _paused_by_background:
 			_paused_by_background = false
 			if mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT and mode != UI.SETTINGS and mode != UI.ABOUT and mode != UI.VAULTING and run_timer != null and run_timer.is_paused():
@@ -369,17 +385,35 @@ func _handle_about_license_input(event: InputEvent) -> bool:
 	return false
 
 
+func _convert_demo_to_playable() -> void:
+	if not demo_mode:
+		return
+	demo_mode = false
+	if overlay_view != null:
+		overlay_view.demo_mode = false
+	# Start a clean, normal run from the initial state so auto-play progress is
+	# never carried into the player's save/score.
+	_restart_level()
+
+
 func _handle_pointer(pos: Vector2) -> void:
+	_demo_idle_elapsed = 0.0
 	if demo_mode:
-		_demo_idle_elapsed = 0.0
 		if _auto_play_active:
 			# Stop auto-play on any tap, but never swallow the tap: an icon
 			# under the pointer still performs its own action.
 			_stop_auto_play()
 		var demo_button: String = overlay_view.button_at(pos)
-		if demo_button != "":
+		if demo_button == "":
+			# Board tap: take over the level for normal play from its start.
+			_convert_demo_to_playable()
+		elif demo_button == "restart":
+			# Restart while watching the demo should yield a playable level.
+			_convert_demo_to_playable()
+			return
+		else:
 			_on_overlay_button(demo_button)
-		return
+			return
 	match mode:
 		UI.CONFIRM_FORFEIT, UI.CONFIRM_VAULT, UI.MENU, UI.WON, UI.DEADLOCK_LOSS, UI.DOOMED_LOSS, UI.SETTINGS, UI.ABOUT:
 			var button: String = overlay_view.button_at(pos)
@@ -458,6 +492,9 @@ func _vehicle_at(pos: Vector2) -> String:
 
 
 func _on_overlay_button(button: String) -> void:
+	if button.begins_with("settings_theme_"):
+		_set_theme_setting(button.trim_prefix("settings_theme_"))
+		return
 	if demo_mode:
 		match button:
 			"back", "levels":
@@ -786,7 +823,8 @@ func _open_settings() -> void:
 		overlay_view.set_settings(
 			bool(s.get("sound", true)),
 			bool(s.get("music", true)),
-			bool(s.get("autoPlay", true))
+			bool(s.get("autoPlay", true)),
+			str(s.get("theme", "system"))
 		)
 	overlay_view.set_mode(mode)
 
@@ -875,7 +913,7 @@ func _toggle_setting(key: String) -> void:
 	var sound_on: bool = bool(updated.get("sound", true))
 	var music_on: bool = bool(updated.get("music", true))
 	var auto_play_on: bool = bool(updated.get("autoPlay", true))
-	overlay_view.set_settings(sound_on, music_on, auto_play_on)
+	overlay_view.set_settings(sound_on, music_on, auto_play_on, str(updated.get("theme", "system")))
 	if key == "autoPlay" and demo_mode:
 		_demo_idle_elapsed = 0.0
 		if not auto_play_on:
@@ -883,6 +921,27 @@ func _toggle_setting(key: String) -> void:
 	if audio_service != null:
 		audio_service.set_sound_enabled(sound_on)
 		audio_service.set_music_enabled(music_on)
+		audio_service.play_cue("settings")
+
+
+func _set_theme_setting(theme_id: String) -> void:
+	if mode != UI.SETTINGS or save_store == null:
+		return
+	if not Palette.THEME_MODES.has(theme_id):
+		return
+	if not save_store.set_setting("theme", theme_id):
+		return
+	var updated: Dictionary = save_store.get_settings()
+	overlay_view.set_settings(
+		bool(updated.get("sound", true)),
+		bool(updated.get("music", true)),
+		bool(updated.get("autoPlay", true)),
+		str(updated.get("theme", "system"))
+	)
+	Palette.apply_settings(updated)
+	if is_inside_tree():
+		Palette.redraw_tree(get_tree().root)
+	if audio_service != null:
 		audio_service.play_cue("settings")
 
 
@@ -1026,6 +1085,10 @@ func _abort_runtime_animations() -> void:
 	_lane_owner_vid = ""
 	_lane_arrival_queue.clear()
 	_lane_departure_queue.clear()
+	_followup_visual_queue.clear()
+	_followup_visual_worker_running = false
+	if board_view != null:
+		board_view.clear_queue_visual_offsets()
 	_clear_dispatch_queue()
 	_feedback_busy = false
 
@@ -1590,10 +1653,32 @@ func _stop_auto_play() -> void:
 	_demo_playback_serial += 1
 
 
+func _is_level_run_active() -> bool:
+	if run_timer != null and (run_timer.is_running() or run_timer.is_paused()):
+		return true
+	return mode == UI.RESOLVING or mode == UI.AUTO_FINISHING or mode == UI.VAULTING
+
+
+func _process_level_idle(delta: float) -> void:
+	## Auto-play is blocked only while a level run is actually in progress; on
+	## a fresh/win/loss level screen the shared 5s idle timer asks AppRoot to
+	## open the demo screen like any other view.
+	if _app_paused or _is_level_run_active() or not _is_auto_play_enabled() or auto_play_idle_seconds <= 0.0:
+		_demo_idle_elapsed = 0.0
+		return
+	_demo_idle_elapsed += maxf(delta, 0.0)
+	if _demo_idle_elapsed >= auto_play_idle_seconds:
+		_demo_idle_elapsed = 0.0
+		idle_timeout.emit()
+
+
 func _process_demo_idle(delta: float) -> void:
 	if not demo_mode:
 		return
 	if _auto_play_active:
+		_demo_idle_elapsed = 0.0
+		return
+	if _app_paused:
 		_demo_idle_elapsed = 0.0
 		return
 	if mode != UI.READY and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS:
@@ -1822,7 +1907,7 @@ func _clear_hint_visuals(clear_quip: bool) -> void:
 func set_next_level(next_id: String) -> void:
 	next_level_id = next_id
 	if overlay_view != null:
-		overlay_view.set_next_available(next_level_id != "")
+		overlay_view.set_next_available(next_level_id != "" and not demo_mode)
 
 
 func _request_next_level() -> void:
@@ -2109,9 +2194,23 @@ func _play_events_parallel(events: Array) -> void:
 
 
 func _trigger_followup_events(events: Array) -> void:
-	## Boarding-evaluation loop triggers fired when a bus has arrived at its
-	## platform: tourist boarding/refill token flights and full-bus departures
-	## are all launched non-blocking (waves staggered by core `cycle`).
+	## Boarding-evaluation events fired when a bus arrives at its platform.
+	## Each cycle is presented in phases: waiting-slot sweep boardings, full-bus
+	## departures, then a separate sequential refill sweep. Cycles and followup
+	## batches run in logical order so waiting slots are never overwritten out of
+	## order by later cycles.
+	if events.is_empty():
+		return
+	if instant_animations:
+		_apply_followup_events_instant(events)
+		return
+	_followup_visual_queue.append(events)
+	if not _followup_visual_worker_running:
+		_followup_visual_worker_running = true
+		_spawn_visual_job(Callable(self, "_run_followup_visual_worker"))
+
+
+func _apply_followup_events_instant(events: Array) -> void:
 	var boarding_step: int = 0
 	for raw_ev in events:
 		var ev: Dictionary = raw_ev
@@ -2126,7 +2225,7 @@ func _trigger_followup_events(events: Array) -> void:
 			"slot_refilled":
 				if audio_service != null:
 					audio_service.play_cue("refill")
-				_trigger_slot_refilled(ev, cycle)
+				_apply_refill_immediate(int(ev.get("slot", -1)), str(ev.get("color", "")))
 			"vehicle_departed":
 				if audio_service != null:
 					audio_service.play_cue("departure")
@@ -2135,6 +2234,72 @@ func _trigger_followup_events(events: Array) -> void:
 				pass
 	board_view.highlight_slot = -1
 	_apply_visuals_to_board()
+
+
+func _run_followup_visual_worker() -> void:
+	var gen: int = _animation_generation
+	while is_inside_tree() and gen == _animation_generation:
+		if _followup_visual_queue.is_empty():
+			break
+		var events: Array = _followup_visual_queue.pop_front()
+		await _run_followup_cycles(events, gen)
+		if gen != _animation_generation:
+			return
+	if gen == _animation_generation:
+		_followup_visual_worker_running = false
+
+
+func _run_followup_cycles(events: Array, gen: int) -> void:
+	var cycle_order: Array[int] = []
+	var cycles: Dictionary = {}
+	for raw_ev in events:
+		var ev: Dictionary = raw_ev
+		var ev_type: String = str(ev.get("type", ""))
+		if ev_type != "tourist_boarded" and ev_type != "vehicle_departed" and ev_type != "slot_refilled":
+			continue
+		var cycle: int = int(ev.get("cycle", 1))
+		if not cycles.has(cycle):
+			cycles[cycle] = {"board": [], "depart": [], "refill": []}
+			cycle_order.append(cycle)
+		var bucket: Dictionary = cycles[cycle]
+		match ev_type:
+			"tourist_boarded":
+				(bucket["board"] as Array).append(ev)
+			"vehicle_departed":
+				(bucket["depart"] as Array).append(ev)
+			"slot_refilled":
+				(bucket["refill"] as Array).append(ev)
+	for cycle in cycle_order:
+		if gen != _animation_generation or not is_inside_tree():
+			return
+		var bucket: Dictionary = cycles[cycle]
+		# Phase 1: sweep waiting slots; board tourists and empty their slots.
+		var boarding_step: int = 0
+		for raw_ev in bucket["board"]:
+			var ev: Dictionary = raw_ev
+			if audio_service != null:
+				audio_service.play_cue("boarding", boarding_step)
+			boarding_step += 1
+			_trigger_tourist_boarded(ev, cycle)
+		_apply_visuals_to_board()
+		# Phase 2: check full buses and trigger departures.
+		for raw_ev in bucket["depart"]:
+			var ev: Dictionary = raw_ev
+			if audio_service != null:
+				audio_service.play_cue("departure")
+			_trigger_vehicle_departed(ev, cycle)
+		# Phase 3: sweep vacant waiting slots and refill from the feed.
+		for raw_ev in bucket["refill"]:
+			if gen != _animation_generation or not is_inside_tree():
+				return
+			var ev: Dictionary = raw_ev
+			if audio_service != null:
+				audio_service.play_cue("refill")
+			await _run_refill_sequence(int(ev.get("slot", -1)), str(ev.get("color", "")), gen)
+			if gen != _animation_generation or not is_inside_tree():
+				return
+		board_view.highlight_slot = -1
+		_apply_visuals_to_board()
 
 
 func _parking_target_center(vid: String) -> Vector2:
@@ -2193,34 +2358,33 @@ func _run_board_token_job(slot: int, color: String, target_center: Vector2, dela
 		token.queue_free()
 
 
-func _trigger_slot_refilled(ev: Dictionary, cycle: int) -> void:
-	var slot: int = int(ev.get("slot", -1))
-	var color: String = str(ev.get("color", ""))
-	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot) if slot >= 0 else Rect2()
-	var source_queue: int = -1
+func _apply_refill_immediate(slot: int, color: String) -> void:
 	if _visual_feed_cursor >= 0 and _visual_feed_cursor < level.feed_sources.size():
-		source_queue = int(level.feed_sources[_visual_feed_cursor])
-	var source_center: Vector2 = slot_rect.get_center() if slot >= 0 else Vector2.ZERO
-	if source_queue >= 0:
-		source_center = board_view.queue_token_center(source_queue, 0)
-	_visual_feed_cursor = min(_visual_feed_cursor + 1, level.feed_stream.size())
+		_visual_feed_cursor = min(_visual_feed_cursor + 1, level.feed_stream.size())
 	_visual_queues_remaining = _compute_queues_remaining(_visual_feed_cursor)
 	if slot >= 0 and slot < _visual_waiting.size():
 		_visual_waiting[slot] = color
 		board_view.highlight_slot = slot
-	if instant_animations or slot < 0:
-		return
-	_spawn_visual_job(Callable(self, "_run_refill_token_job").bind(slot, color, source_center, _cycle_delay(cycle)))
 
 
-func _run_refill_token_job(slot: int, color: String, source_center: Vector2, delay: float) -> void:
-	var gen: int = _animation_generation
-	await _wait(delay)
-	if gen != _animation_generation or not is_inside_tree():
-		return
+func _run_refill_sequence(slot: int, color: String, gen: int) -> void:
 	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot)
 	if slot_rect.size.x <= 0.0:
 		return
+	var source_queue: int = -1
+	if _visual_feed_cursor >= 0 and _visual_feed_cursor < level.feed_sources.size():
+		source_queue = int(level.feed_sources[_visual_feed_cursor])
+	var source_center: Vector2 = slot_rect.get_center()
+	if source_queue >= 0:
+		source_center = board_view.queue_token_center(source_queue, 0)
+	# Lift this queue's front tourist out of the vertical queue without moving
+	# the remaining stack yet; the stack slides down after the token lands.
+	_visual_feed_cursor = min(_visual_feed_cursor + 1, level.feed_stream.size())
+	_visual_queues_remaining = _compute_queues_remaining(_visual_feed_cursor)
+	var step: float = board_view.queue_token_step()
+	if source_queue >= 0:
+		board_view.set_queue_visual_offset(source_queue, -step)
+	_apply_visuals_to_board()
 	var tscale: float = _anim_speed()
 	var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
 	var token: Control = TouristToken.new()
@@ -2232,10 +2396,31 @@ func _run_refill_token_job(slot: int, color: String, source_center: Vector2, del
 	var tween: Tween = _make_tween()
 	tween.tween_property(token, "position", slot_rect.get_center() - Vector2(d, d) * 0.5, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	await tween.finished
-	if gen != _animation_generation:
+	if gen != _animation_generation or not is_inside_tree():
+		if is_instance_valid(token):
+			token.queue_free()
 		return
 	if is_instance_valid(token):
+		token.visible = false
 		token.queue_free()
+	if slot >= 0 and slot < _visual_waiting.size():
+		_visual_waiting[slot] = color
+		board_view.highlight_slot = slot
+	_apply_visuals_to_board()
+	if source_queue >= 0:
+		var shift_time: float = QUEUE_SHIFT_SECONDS / tscale
+		var shift_tween: Tween = _make_tween()
+		shift_tween.tween_method(
+			func(offset: float) -> void: board_view.set_queue_visual_offset(source_queue, offset),
+			-step, 0.0, shift_time
+		).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		await shift_tween.finished
+		if gen != _animation_generation or not is_inside_tree():
+			return
+		board_view.set_queue_visual_offset(source_queue, 0.0)
+	if board_view.highlight_slot == slot:
+		board_view.highlight_slot = -1
+	_apply_visuals_to_board()
 
 
 func _move_vehicle_to_layer(vv: Control, layer: Control) -> void:
@@ -2303,6 +2488,10 @@ func _wait(seconds: float) -> void:
 
 func _apply_state_to_view(new_state: RefCounted) -> void:
 	state = new_state
+	_followup_visual_queue.clear()
+	_followup_visual_worker_running = false
+	if board_view != null:
+		board_view.clear_queue_visual_offsets()
 	_clear_hint_highlight()
 	var parked_by_index: Dictionary = {}
 	for p in state.parked:
@@ -2376,6 +2565,10 @@ func _position_vehicle_views_from_visual() -> void:
 	if _garage_fx != null:
 		_garage_fx.position = screen_rect.position
 		_garage_fx.size = screen_rect.size.max(Vector2(1.0, 1.0))
+	if _garage_monitor != null:
+		var garage_rect: Rect2 = board_view.layout_metrics()["garage_rect"]
+		_garage_monitor.position = garage_rect.position
+		_garage_monitor.size = garage_rect.size.max(Vector2(1.0, 1.0))
 	_parking_layer.position = Vector2.ZERO
 	_parking_layer.size = board_view.size
 	for vid in _vehicle_views.keys():

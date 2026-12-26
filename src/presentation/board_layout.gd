@@ -20,6 +20,10 @@ const LANE_HEIGHT: float = MAX_BUS_WIDTH * 1.25
 ## Fixed logical diameter for every queue tourist: queue columns do not shrink
 ## tokens as the feed grows; overflow simply stays out of view at the top.
 const QUEUE_TOKEN_DIAMETER: float = 44.0
+## Cropped CRT monitor overlay art and the semi-transparent glass aperture
+## inside it (texture pixels). The overlay is cover-fitted into garage_rect.
+const CRT_MONITOR_SIZE: Vector2 = Vector2(780.0, 670.0)
+const CRT_MONITOR_APERTURE: Rect2 = Rect2(39.0, 50.0, 699.0, 529.0)
 
 
 static func layout_metrics(board_size: Vector2) -> Dictionary:
@@ -74,8 +78,27 @@ static func garage_view_metrics(board_size: Vector2, garage_width: int, garage_h
 	}
 
 
+static func garage_monitor_source_rect(garage_rect: Rect2) -> Rect2:
+	var gw: float = max(1.0, garage_rect.size.x)
+	var gh: float = max(1.0, garage_rect.size.y)
+	var scale: float = maxf(gw / CRT_MONITOR_SIZE.x, gh / CRT_MONITOR_SIZE.y)
+	var visible: Vector2 = Vector2(gw / scale, gh / scale)
+	return Rect2((CRT_MONITOR_SIZE - visible) * 0.5, visible)
+
+
 static func garage_screen_rect(garage_rect: Rect2) -> Rect2:
-	return garage_rect.grow(-6.0)
+	## Map the monitor art's translucent screen aperture into board space
+	## after the cover-fit crop into garage_rect.
+	var gw: float = max(1.0, garage_rect.size.x)
+	var gh: float = max(1.0, garage_rect.size.y)
+	var src: Rect2 = garage_monitor_source_rect(garage_rect)
+	var visible_ap: Rect2 = CRT_MONITOR_APERTURE.intersection(src)
+	if visible_ap.size.x <= 1.0 or visible_ap.size.y <= 1.0:
+		return garage_rect.grow(-6.0)
+	var sx: float = gw / src.size.x
+	var sy: float = gh / src.size.y
+	var pos: Vector2 = garage_rect.position + (visible_ap.position - src.position) * Vector2(sx, sy)
+	return Rect2(pos, Vector2(visible_ap.size.x * sx, visible_ap.size.y * sy))
 
 
 static func garage_vehicle_visual_rect(

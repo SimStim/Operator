@@ -87,13 +87,14 @@ static func run(t) -> void:
 			_event_types(step2.events),
 			[
 				"vehicle_dispatched",
-				"tourist_boarded", "slot_refilled", "vehicle_departed",
+				"tourist_boarded", "vehicle_departed", "slot_refilled",
 				"tourist_boarded", "vehicle_departed",
 				"outcome_changed",
 			],
 			"chain cascade event order"
 		)
 		t.eq(str(step2.events[1]["vehicle_id"]), "B", "B boards blue and departs")
+		t.eq(str(step2.events[2]["vehicle_id"]), "B", "B departs before refill phase")
 		t.eq(str(step2.events[4]["vehicle_id"]), "A", "refilled red triggers older A and departs")
 		t.check(step2.state_after.is_won(), "chain final state won")
 
@@ -117,11 +118,10 @@ static func run(t) -> void:
 			_event_types(res_cy.events),
 			[
 				"vehicle_dispatched",
-				"tourist_boarded", "slot_refilled",
-				"tourist_boarded", "slot_refilled",
-				"vehicle_departed",
+				"tourist_boarded", "tourist_boarded", "vehicle_departed",
+				"slot_refilled", "slot_refilled",
 			],
-			"both waiting slots board in cycle 1 before full-bus departure"
+			"both waiting slots board, full bus departs, then slots refill in cycle 1"
 		)
 		var board_cycles: Array[int] = []
 		var dep_cycles: Array[int] = []

@@ -2,6 +2,7 @@ extends Control
 ## Brief transition screen shown while the level board is being built.
 
 const Palette = preload("res://src/themes/default_palette.gd")
+const Fonts = preload("res://src/themes/fonts.gd")
 const AssetArt = preload("res://src/presentation/asset_art.gd")
 
 const MESSAGE: String = "Let's get you set up!"
@@ -34,10 +35,10 @@ func _draw() -> void:
 		bubble_h
 	)
 	_draw_box(bubble, Color(Palette.PANEL_LIGHT, 0.98), Palette.WHITE, int(clampf(bubble_h * 0.28, 10.0, 26.0)), 2)
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = Fonts.heading()
 	if font == null:
 		return
-	var font_size: int = Palette.BODY_FONT_SIZE
+	var font_size: int = int(clampf(size.y * 0.020, 26.0, 32.0))
 	var text_size: Vector2 = font.get_string_size(MESSAGE, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	draw_string(font, Vector2(bubble.get_center().x - text_size.x * 0.5, bubble.get_center().y + text_size.y * 0.32),
 		MESSAGE, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.WHITE)

@@ -8,6 +8,9 @@ extends RefCounted
 const SAVE_VERSION: int = 1
 const DEFAULT_PATH: String = "user://save.json"
 const SETTING_KEYS: Array[String] = ["sound", "music", "autoPlay"]
+const THEME_SETTING_KEY: String = "theme"
+const THEME_VALUES: Array[String] = ["system", "light", "dark"]
+const DEFAULT_THEME: String = "system"
 
 var path: String = DEFAULT_PATH
 var timestamp_provider: Callable = Callable()
@@ -53,7 +56,7 @@ func ensure_loaded() -> void:
 func _clean_data() -> Dictionary:
 	return {
 		"saveVersion": SAVE_VERSION,
-		"settings": {"sound": true, "music": true, "autoPlay": true},
+		"settings": {"sound": true, "music": true, "autoPlay": true, "theme": DEFAULT_THEME},
 		"levels": {},
 	}
 
@@ -86,6 +89,11 @@ func _migrate(raw: Dictionary) -> Dictionary:
 		for key in SETTING_KEYS:
 			if s.has(key):
 				out["settings"][key] = bool(s[key])
+		var raw_theme: Variant = s.get(THEME_SETTING_KEY, DEFAULT_THEME)
+		if typeof(raw_theme) == TYPE_STRING and THEME_VALUES.has(str(raw_theme)):
+			out["settings"][THEME_SETTING_KEY] = str(raw_theme)
+		else:
+			out["settings"][THEME_SETTING_KEY] = DEFAULT_THEME
 
 	var raw_levels: Variant = raw.get("levels", {})
 	if typeof(raw_levels) == TYPE_DICTIONARY:
@@ -196,14 +204,23 @@ func get_settings() -> Dictionary:
 	return (data["settings"] as Dictionary).duplicate(true)
 
 
-func set_setting(key: String, value: bool) -> bool:
+func set_setting(key: String, value: Variant) -> bool:
 	ensure_loaded()
+	var s: Dictionary = data["settings"]
+	if key == THEME_SETTING_KEY:
+		var theme_value: String = str(value)
+		if not THEME_VALUES.has(theme_value):
+			return false
+		if str(s.get(THEME_SETTING_KEY, DEFAULT_THEME)) == theme_value:
+			return true
+		s[THEME_SETTING_KEY] = theme_value
+		return save()
 	if not SETTING_KEYS.has(key):
 		return false
-	var s: Dictionary = data["settings"]
-	if bool(s.get(key, true)) == value:
+	var bool_value: bool = bool(value)
+	if bool(s.get(key, true)) == bool_value:
 		return true
-	s[key] = value
+	s[key] = bool_value
 	return save()
 
 

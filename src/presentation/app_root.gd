@@ -4,6 +4,7 @@ extends Control
 ## LevelScreen still renders Core state/events only.
 
 const SaveStore = preload("res://src/app/save_store.gd")
+const Palette = preload("res://src/themes/default_palette.gd")
 const LevelCatalog = preload("res://src/app/level_catalog.gd")
 const Progression = preload("res://src/app/progression.gd")
 const LevelSelectView = preload("res://src/presentation/level_select_view.gd")
@@ -21,18 +22,32 @@ var current_view: Control = null
 var level_screen: Control = null
 var active_level_id: String = ""
 var _open_serial: int = 0
+var _theme_poll_elapsed: float = 0.0
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	save_store = SaveStore.new(save_path)
 	save_store.load_save()
+	Palette.apply_settings(save_store.get_settings())
+	set_process(true)
 	catalog = LevelCatalog.new(pack_id_override)
 	if not catalog.ok:
 		push_error("AppRoot catalog failed: " + str(catalog.errors))
 		return
 	progression = Progression.new(catalog, save_store)
 	_show_level_select()
+
+
+func _process(delta: float) -> void:
+	if save_store == null:
+		return
+	_theme_poll_elapsed += maxf(delta, 0.0)
+	if _theme_poll_elapsed < 0.25:
+		return
+	_theme_poll_elapsed = 0.0
+	if Palette.apply_settings(save_store.get_settings()):
+		Palette.redraw_tree(self)
 
 
 func _clear_current() -> void:
@@ -69,6 +84,7 @@ func _show_vault() -> void:
 	view.bind(catalog, progression, true, save_store)
 	view.level_selected.connect(_open_level)
 	view.back_requested.connect(_show_level_select)
+	view.idle_timeout.connect(_show_demo)
 
 
 func _open_level(level_id: String) -> void:
@@ -105,6 +121,7 @@ func _open_level(level_id: String) -> void:
 	scene.level_select_requested.connect(_show_level_select)
 	scene.vault_screen_requested.connect(_show_vault)
 	scene.level_vaulted.connect(_on_level_vaulted)
+	scene.idle_timeout.connect(_show_demo)
 
 
 func _show_demo() -> void:
@@ -131,8 +148,12 @@ func _show_demo() -> void:
 	active_level_id = ""
 	add_child(scene)
 	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scene.run_finished.connect(_on_run_finished.bind(demo_id))
+	scene.next_level_requested.connect(_open_level)
 	scene.level_select_requested.connect(_show_level_select)
 	scene.vault_screen_requested.connect(_show_vault)
+	scene.level_vaulted.connect(_on_level_vaulted)
+	scene.idle_timeout.connect(_show_demo)
 
 
 func _on_run_finished(outcome: int, level_id: String) -> void:

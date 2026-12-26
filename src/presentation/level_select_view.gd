@@ -5,25 +5,12 @@ extends Control
 ## carries skip/archive meaning. App-layer progression only.
 
 const Palette = preload("res://src/themes/default_palette.gd")
+const Fonts = preload("res://src/themes/fonts.gd")
 const OverlayView = preload("res://src/presentation/overlay_view.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 
-const AUTO_PLAY_IDLE_SECONDS: float = 5.0
+const AUTO_PLAY_IDLE_SECONDS: float = 15.0
 const TIERS: Array[String] = ["common", "uncommon", "rare", "epic", "legendary"]
-const TIER_LABELS: Dictionary = {
-	"common": "Common",
-	"uncommon": "Uncommon",
-	"rare": "Rare",
-	"epic": "Epic",
-	"legendary": "Legendary",
-}
-const TIER_COLORS: Dictionary = {
-	"common": Color("#c9d1d9"),
-	"uncommon": Color("#4dd05f"),
-	"rare": Color("#4b9cff"),
-	"epic": Color("#b05cff"),
-	"legendary": Color("#ff9f1c"),
-}
 const GRID_COLS: int = 3
 
 signal level_selected(level_id: String)
@@ -67,6 +54,8 @@ func bind(p_catalog: RefCounted, p_progression: RefCounted, p_vault_mode: bool =
 	catalog = p_catalog
 	progression = p_progression
 	save_store = p_save_store
+	if save_store != null:
+		Palette.apply_settings(save_store.get_settings())
 	vault_mode = p_vault_mode
 	settings_open = false
 	_about_returns_to_settings = false
@@ -84,7 +73,7 @@ func _reset_idle() -> void:
 
 
 func _process(delta: float) -> void:
-	if vault_mode or settings_open or _app_paused:
+	if _app_paused:
 		_idle_elapsed = 0.0
 		return
 	if save_store != null and not bool(save_store.get_settings().get("autoPlay", true)):
@@ -105,7 +94,8 @@ func _sync_settings_overlay() -> void:
 	settings_overlay.set_settings(
 		bool(s.get("sound", true)),
 		bool(s.get("music", true)),
-		bool(s.get("autoPlay", true))
+		bool(s.get("autoPlay", true)),
+		str(s.get("theme", "system"))
 	)
 	settings_overlay.set_mode(UI.SETTINGS)
 	settings_overlay.queue_redraw()
@@ -174,6 +164,21 @@ func _toggle_setting(key: String) -> void:
 	save_store.set_setting(key, not bool(current.get(key, true)))
 	_reset_idle()
 	_sync_settings_overlay()
+	queue_redraw()
+
+
+func _set_theme_setting(theme_id: String) -> void:
+	if not settings_open or save_store == null:
+		return
+	if not Palette.THEME_MODES.has(theme_id):
+		return
+	if not save_store.set_setting("theme", theme_id):
+		return
+	_reset_idle()
+	_sync_settings_overlay()
+	Palette.apply_settings(save_store.get_settings())
+	if is_inside_tree():
+		Palette.redraw_tree(get_tree().root)
 	queue_redraw()
 
 
@@ -490,6 +495,8 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_app_paused = false
 		_reset_idle()
+		if save_store != null and Palette.apply_settings(save_store.get_settings()) and is_inside_tree():
+			Palette.redraw_tree(get_tree().root)
 
 
 func _handle_about_license_input(event: InputEvent) -> bool:
@@ -555,7 +562,15 @@ func _license_drag_update(pos: Vector2) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	_reset_idle()
+	# Hovering the mouse over the emulator/desktop window emits motion events
+	# without player input; only actual taps/drags/keys should reset the idle
+	# auto-play timer.
+	if event is InputEventMouseMotion:
+		var motion: InputEventMouseMotion = event
+		if (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			_reset_idle()
+	else:
+		_reset_idle()
 	if _handle_about_license_input(event):
 		if is_inside_tree() and get_viewport() != null:
 			get_viewport().set_input_as_handled()
@@ -637,6 +652,12 @@ func _handle_pointer(pos: Vector2) -> void:
 				_toggle_setting("music")
 			"settings_auto_play":
 				_toggle_setting("autoPlay")
+			"settings_theme_system":
+				_set_theme_setting("system")
+			"settings_theme_light":
+				_set_theme_setting("light")
+			"settings_theme_dark":
+				_set_theme_setting("dark")
 			"settings_about":
 				_show_about_overlay()
 			"about_close":
@@ -716,32 +737,24 @@ func _draw() -> void:
 	_draw_pager(m)
 
 
-func _draw_tier_tabs(m: Dictionary) -> void:
-	var font: Font = ThemeDB.fallback_font
+func _draw_tier_tabs(_m: Dictionary) -> void:
 	for i in range(TIERS.size()):
 		var tier_name: String = TIERS[i]
 		var rect: Rect2 = tier_tab_rect(i)
 		var selected: bool = tier_name == selected_tier
 		var has_entries: bool = _entries_for_tier(tier_name).size() > 0
 		var alpha: float = 1.0 if selected else (0.80 if has_entries else 0.34)
-		var tier_color: Color = TIER_COLORS.get(tier_name, Palette.WHITE)
+		var tier_color: Color = Palette.tier_color(tier_name)
 		var fill: Color = Palette.PANEL_LIGHT if selected else Palette.PANEL
 		var border: Color = Palette.WHITE if selected else Color(Palette.BORDER, alpha)
 		_draw_box(rect, Color(fill, 0.96), border, int(clampf(rect.size.y * 0.30, 10.0, 18.0)), 2 if selected else 1)
-		var pips: int = i + 1
-		var pip_r: float = clampf(rect.size.y * 0.065, 2.4, 3.8)
-		var pip_spacing: float = pip_r * 2.7
-		var pip_start_x: float = rect.get_center().x - float(pips - 1) * pip_spacing * 0.5
-		var pip_y: float = rect.position.y + rect.size.y * 0.30
-		for p in range(pips):
-			var pc := Vector2(pip_start_x + float(p) * pip_spacing, pip_y)
-			draw_circle(pc, pip_r, Color(tier_color, alpha))
-		if font != null:
-			var label: String = str(TIER_LABELS.get(tier_name, tier_name.capitalize()))
-			var font_size: int = Palette.BODY_FONT_SIZE
-			var ts: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-			draw_string(font, Vector2(rect.get_center().x - ts.x * 0.5, rect.position.y + rect.size.y * 0.78),
-				label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(tier_color, alpha))
+		var star_count: int = i + 1
+		var star_r: float = clampf(rect.size.y * 0.115, 4.5, 7.0)
+		var star_spacing: float = star_r * 2.5
+		var star_start_x: float = rect.get_center().x - float(star_count - 1) * star_spacing * 0.5
+		var star_y: float = rect.get_center().y
+		for s in range(star_count):
+			_draw_star_icon(Vector2(star_start_x + float(s) * star_spacing, star_y), star_r, Color(tier_color, alpha))
 
 
 func _draw_pager(m: Dictionary) -> void:
@@ -753,7 +766,7 @@ func _draw_pager(m: Dictionary) -> void:
 	var next_enabled: bool = page_index < pages - 1
 	_draw_pager_button(pager_prev_center(), r, true, prev_enabled)
 	_draw_pager_button(pager_next_center(), r, false, next_enabled)
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = Fonts.heading()
 	if font != null:
 		var text: String = str(page_index + 1) + "/" + str(pages)
 		var font_size: int = Palette.BODY_FONT_SIZE
@@ -825,7 +838,7 @@ func _draw_vault_button(center: Vector2, radius: float, count: int) -> void:
 		var badge_c: Vector2 = center + Vector2(radius * 0.70, -radius * 0.70)
 		var badge_r: float = max(9.0, radius * 0.42)
 		draw_circle(badge_c, badge_r, Palette.WHITE)
-		var font: Font = ThemeDB.fallback_font
+		var font: Font = Fonts.heading()
 		if font != null:
 			var font_size: int = int(max(12.0, badge_r * 1.25))
 			var text: String = str(count)
@@ -865,11 +878,11 @@ func _draw_card(display_index: int) -> void:
 	var best: int = progression.best_score(lid) if progression != null else 0
 	var rect: Rect2 = card_rect_for_index(display_index)
 	var alpha: float = 1.0 if selectable else 0.42
-	var tier_color: Color = TIER_COLORS.get(str(entry.get("tier", "")), Palette.WHITE)
+	var tier_color: Color = Palette.tier_color(str(entry.get("tier", "")))
 	var fill: Color = Palette.PANEL_LIGHT.lerp(tier_color, 0.10) if selectable else Palette.PANEL.lerp(tier_color, 0.04)
 	var border: Color = Color(tier_color, 1.0 if solved else (0.82 if selectable else 0.34))
 	_draw_box(rect, Color(fill, 0.96), border, 16, 3 if solved else 2)
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = Fonts.heading()
 	var level_number: int = _category_level_number(entry)
 	var content_color: Color = Color(Palette.WHITE, alpha if not solved else 1.0)
 	var big_font: int = int(clampf(min(rect.size.x, rect.size.y) * 0.36, 22.0, 58.0))

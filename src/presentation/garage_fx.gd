@@ -2,9 +2,6 @@ extends Control
 ## CRT glass overlay above the garage camera feed: scanlines, vignette and a
 ## subtle reflection. Presentation-only; never obscures gameplay colours.
 
-const Palette = preload("res://src/themes/default_palette.gd")
-
-
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
@@ -38,6 +35,6 @@ func _draw() -> void:
 		Vector2(size.x * 0.10, size.y * 0.45),
 		Vector2(0.0, size.y * 0.45),
 	])
-	draw_colored_polygon(refl, Color(Palette.WHITE, 0.022))
+	draw_colored_polygon(refl, Color(1.0, 1.0, 1.0, 0.022))
 	# Thin inner glass border.
-	draw_rect(Rect2(1.0, 1.0, size.x - 2.0, size.y - 2.0), Color(Palette.WHITE, 0.06), false, 2.0)
+	draw_rect(Rect2(1.0, 1.0, size.x - 2.0, size.y - 2.0), Color(1.0, 1.0, 1.0, 0.06), false, 2.0)

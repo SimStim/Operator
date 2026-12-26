@@ -41,6 +41,7 @@ var vault_suction: float = 0.0:
 		vault_suction = value
 		queue_redraw()
 
+var queue_visual_offsets: Array[float] = []
 var vault_target: Vector2 = Vector2.ZERO
 
 
@@ -152,6 +153,34 @@ func queue_token_center(queue_index: int, depth: int = 0) -> Vector2:
 	return Vector2(col.get_center().x, tokens_rect.end.y - bottom_pad - token_d * 0.5 - float(depth) * step)
 
 
+func queue_token_step() -> float:
+	return BoardLayout.QUEUE_TOKEN_DIAMETER * 1.12
+
+
+func queue_visual_offset(queue_index: int) -> float:
+	if queue_index < 0 or queue_index >= queue_visual_offsets.size():
+		return 0.0
+	return queue_visual_offsets[queue_index]
+
+
+func set_queue_visual_offset(queue_index: int, offset: float) -> void:
+	if queue_index < 0:
+		return
+	while queue_visual_offsets.size() <= queue_index:
+		queue_visual_offsets.append(0.0)
+	if is_equal_approx(queue_visual_offsets[queue_index], offset):
+		return
+	queue_visual_offsets[queue_index] = offset
+	queue_redraw()
+
+
+func clear_queue_visual_offsets() -> void:
+	if queue_visual_offsets.is_empty():
+		return
+	queue_visual_offsets.clear()
+	queue_redraw()
+
+
 func waiting_slot_rect(slot: int) -> Rect2:
 	var m: Dictionary = layout_metrics()
 	var waiting_rect: Rect2 = m["waiting_rect"]
@@ -180,8 +209,7 @@ func _draw() -> void:
 	var parking_rect: Rect2 = m["parking_rect"]
 	var garage_rect: Rect2 = m["garage_rect"]
 
-	_draw_box(queue_rect, Palette.PANEL, Palette.BORDER, 14, 2)
-	_draw_box(waiting_rect, Palette.PANEL, Palette.BORDER, 14, 2)
+	_draw_upper_background(queue_rect, waiting_rect)
 	_draw_terminal_panel(parking_rect)
 
 	_draw_queues(queue_rect)
@@ -217,16 +245,13 @@ func _draw_queues(queue_rect: Rect2) -> void:
 	if q_count <= 0:
 		return
 	var tokens_rect: Rect2 = BoardLayout.queue_tokens_rect(queue_rect)
-	var gap: float = clampf(tokens_rect.size.x * 0.015, 6.0, 18.0)
 	var token_d: float = BoardLayout.QUEUE_TOKEN_DIAMETER
 	var step: float = token_d * 1.12
 	for q2 in range(q_count):
-		var col: Rect2 = BoardLayout.queue_column_rect(tokens_rect, q_count, gap, q2)
-		var guide := Rect2(col.position + Vector2(col.size.x * 0.18, 3.0), Vector2(col.size.x * 0.64, col.size.y - 6.0))
-		_draw_box(guide, Color(Palette.PANEL_LIGHT, 0.35), Color(Palette.BORDER, 0.4), 10, 1)
 		var tokens: Array = queues_remaining[q2] if q2 < queues_remaining.size() else []
+		var q_offset: float = queue_visual_offset(q2)
 		for i in range(tokens.size()):
-			var center: Vector2 = queue_token_center(q2, i)
+			var center: Vector2 = queue_token_center(q2, i) + Vector2(0.0, q_offset)
 			if center.y - token_d * 0.5 < tokens_rect.position.y + 2.0:
 				break
 			var adjusted: Dictionary = _apply_vault_suction(center, i, token_d)
@@ -239,14 +264,34 @@ func _array_size(arr: Variant) -> int:
 	return 0
 
 
+func _draw_cover_texture(tex: Texture2D, target: Rect2, fallback: Color) -> void:
+	if tex == null:
+		draw_rect(target, fallback, true)
+		return
+	var tex_size: Vector2 = tex.get_size()
+	if tex_size.x <= 0.0 or tex_size.y <= 0.0:
+		draw_rect(target, fallback, true)
+		return
+	var cover_scale: float = maxf(target.size.x / tex_size.x, target.size.y / tex_size.y)
+	var visible: Vector2 = Vector2(target.size.x / cover_scale, target.size.y / cover_scale)
+	var src := Rect2((tex_size - visible) * 0.5, visible)
+	draw_texture_rect_region(tex, target, src)
+
+
+func _draw_upper_background(queue_rect: Rect2, waiting_rect: Rect2) -> void:
+	# One continuous indoor-terminal wall behind both the feed and waiting row;
+	# a small gap remains before the separate center bus-platform piece.
+	var upper_rect := Rect2(
+		queue_rect.position,
+		Vector2(queue_rect.size.x, waiting_rect.end.y - queue_rect.position.y)
+	)
+	_draw_cover_texture(AssetArt.TERMINAL_INDOORS, upper_rect, Palette.PANEL)
+
+
 func _draw_waiting_row(_waiting_rect: Rect2) -> void:
 	var w_count: int = level.waiting_slots_count
 	for i in range(w_count):
 		var slot_rect: Rect2 = waiting_slot_rect(i)
-		var is_highlight: bool = (i == highlight_slot)
-		var bg: Color = Palette.PANEL_LIGHT if not is_highlight else Color("#3a4654")
-		var border: Color = Palette.BORDER if not is_highlight else Palette.WHITE
-		_draw_box(slot_rect, bg, border, 12, 3 if is_highlight else 2)
 		if i < waiting_visual.size() and waiting_visual[i] != "":
 			var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
 			var adjusted2: Dictionary = _apply_vault_suction(slot_rect.get_center(), 40 + i, d)
@@ -254,104 +299,27 @@ func _draw_waiting_row(_waiting_rect: Rect2) -> void:
 
 
 func _draw_terminal_panel(parking_rect: Rect2) -> void:
-	_draw_box(parking_rect, Color("#1a222b"), Palette.BORDER, 14, 2)
-	# Drive lane below the platforms (buses enter from right, exit left).
-	var lane: Rect2 = parking_lane_rect()
-	lane.position += parking_shake_offset
-	_draw_box(lane.grow(-1.0), Color("#121920"), Color(Palette.BORDER, 0.65), 8, 1)
-	# Subtle dashed lane markings.
-	var dash_w: float = clampf(lane.size.x * 0.035, 10.0, 22.0)
-	var dash_y: float = lane.get_center().y - 1.0
-	var x: float = lane.position.x + 16.0
-	while x + dash_w < lane.end.x - 16.0:
-		draw_rect(Rect2(x, dash_y, dash_w, 2.0), Color(Palette.NEUTRAL_MID, 0.24), true)
-		x += dash_w * 2.2
-	# Small painted lane direction markers (pointing left, toward the exit).
-	var mark_y: float = lane.get_center().y
-	for i in range(2):
-		var mx: float = lane.position.x + lane.size.x * (0.16 + 0.11 * float(i))
-		var s: float = clampf(lane.size.y * 0.16, 3.5, 7.0)
-		draw_polyline(PackedVector2Array([
-			Vector2(mx + s, mark_y - s),
-			Vector2(mx - s * 0.6, mark_y),
-			Vector2(mx + s, mark_y + s),
-		]), Color(Palette.NEUTRAL_MID, 0.25), max(1.5, s * 0.35), true)
+	# Final asphalt/bus-lane background art fills the center section. Bays are
+	# abstract gameplay slots only: no painted parking boxes are overlaid, so
+	# buses park freely on the concrete upper part.
+	var target := Rect2(parking_rect.position, parking_rect.size)
+	_draw_cover_texture(AssetArt.BUS_PLATFORMS, target, Palette.TERMINAL_BG)
 
 
 func _draw_parking(parking_rect: Rect2) -> void:
-	var p: int = level.parking_bays
-	var shake: Vector2 = parking_shake_offset
-	var m: Dictionary = layout_metrics()
-	var gap: float = float(m["gap"])
-	# Keep platform markings above the drive lane and inside the terminal.
-	var lane: Rect2 = parking_lane_rect()
-	var clip_top: Rect2 = Rect2(parking_rect.position, Vector2(parking_rect.size.x, max(1.0, lane.position.y - parking_rect.position.y)))
-	var clip_poly: PackedVector2Array = PackedVector2Array([
-		clip_top.position,
-		Vector2(clip_top.end.x, clip_top.position.y),
-		clip_top.end,
-		Vector2(clip_top.position.x, clip_top.end.y),
-	])
-	for bay in range(p):
-		var raw_pts: PackedVector2Array = BoardLayout.parking_platform_polygon(parking_rect, p, gap, bay, 2.0)
-		for i in range(raw_pts.size()):
-			raw_pts[i] += shake
-		var pieces: Array = Geometry2D.intersect_polygons(raw_pts, clip_poly)
-		var poly: PackedVector2Array = raw_pts
-		if not pieces.is_empty():
-			var best: PackedVector2Array = pieces[0]
-			for piece in pieces:
-				if (piece as PackedVector2Array).size() > best.size():
-					best = piece
-			poly = best
-		if poly.size() < 3:
-			continue
-		var fill: Color = Color("#222b35")
-		var border: Color = Palette.BORDER
-		if parking_warning > 0.0:
-			var wt: float = clampf(parking_warning, 0.0, 1.0)
-			border = Palette.WHITE.lerp(Color("#ffcb66"), wt)
-			fill = fill.lerp(Color("#4a3a20"), wt * 0.6)
-		draw_colored_polygon(poly, fill)
-		var outline: PackedVector2Array = poly.duplicate()
-		outline.append(poly[0])
-		draw_polyline(outline, border, 2.0, true)
-		# Front stop bar near the nose (NW) edge of the platform.
-		var center: Vector2 = BoardLayout.parking_platform_center(parking_rect, p, gap, bay) + shake
-		var ang: float = deg_to_rad(BoardLayout.TERMINAL_HEADING_DEG)
-		var fwd := Vector2(cos(ang), sin(ang))
-		var side := Vector2(-sin(ang), cos(ang))
-		var slot: Vector2 = BoardLayout.parking_platform_slot_size(parking_rect, p, gap, bay)
-		var nose: Vector2 = center + fwd * (slot.x * 0.5 - max(4.0, slot.x * 0.045))
-		if clip_top.has_point(nose):
-			draw_line(nose - side * slot.y * 0.35, nose + side * slot.y * 0.35, Color(Palette.NEUTRAL_MID, 0.55), 2.0, true)
 	if parking_warning > 0.0:
-		_draw_box(parking_rect, Color.TRANSPARENT, Color(Palette.WHITE, 0.4 + 0.5 * clampf(parking_warning, 0.0, 1.0)), 14, 3)
+		draw_rect(
+			parking_rect.grow(-1.5),
+			Color(Palette.WARNING, 0.4 + 0.5 * clampf(parking_warning, 0.0, 1.0)),
+			false, 3.0
+		)
 
 
 func _draw_garage(garage_rect: Rect2) -> void:
-	# CRT camera-feed viewport: rounded plastic bezel, dark screen, glass sheen
-	# (scanlines/vignette are drawn by GarageFxView above the vehicles).
-	_draw_box(garage_rect, Color("#0b0f13"), Color("#2b3540"), 22, 4)
+	# Plain dark CRT screen behind the vehicle viewport; the final monitor
+	# bezel/glass art is drawn by CrtMonitorView above the vehicles.
 	var screen: Rect2 = BoardLayout.garage_screen_rect(garage_rect)
-	_draw_box(screen.grow(2.0), Color("#05080a"), Color("#1a232c"), 16, 2)
-	draw_rect(screen, Color("#0f171d"), true)
-	# CRT rounded-screen corner masks.
-	var corner_r: float = min(screen.size.x, screen.size.y) * 0.07
-	for cy in [screen.position.y, screen.end.y]:
-		for cx in [screen.position.x, screen.end.x]:
-			var sx: float = 1.0 if cx == screen.position.x else -1.0
-			var sy: float = 1.0 if cy == screen.position.y else -1.0
-			draw_rect(Rect2(min(cx, cx + sx * corner_r), min(cy, cy + sy * corner_r), corner_r, corner_r), Color("#0b0f13"), true)
-	# Power LED on the lower bezel.
-	var led_c := Vector2(garage_rect.end.x - 16.0, garage_rect.end.y - 3.5)
-	draw_circle(led_c, 2.2, Color("#e2645f"))
-	draw_circle(led_c, 1.1, Color("#ffb0a8"))
-	# Decorative ventilation notches on the top bezel.
-	var notch_y: float = garage_rect.position.y + 3.0
-	for i in range(5):
-		var nx: float = garage_rect.position.x + garage_rect.size.x * 0.5 - 28.0 + float(i) * 14.0
-		draw_line(Vector2(nx, notch_y), Vector2(nx + 7.0, notch_y), Color(Palette.NEUTRAL_MID, 0.35), 1.5, true)
+	draw_rect(screen.grow(4.0), Color("#0f171d"), true)
 
 
 func _apply_vault_suction(base_center: Vector2, token_index: int, base_size: float) -> Dictionary:

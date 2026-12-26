@@ -16,6 +16,8 @@ const Solver = preload("res://src/core/solver.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 const TouristToken = preload("res://src/presentation/tourist_token.gd")
 const AssetArt = preload("res://src/presentation/asset_art.gd")
+const Palette = preload("res://src/themes/default_palette.gd")
+const Fonts = preload("res://src/themes/fonts.gd")
 
 const SCENE_PATH: String = "res://src/presentation/level_screen.tscn"
 const APP_SCENE_PATH: String = "res://src/presentation/app_root.tscn"
@@ -136,6 +138,8 @@ func _assert_visual_sync(screen: Control, label: String) -> void:
 		(expected_cols[src] as Array).append(level.feed_stream[i])
 	t.eq(screen._visual_queues_remaining, expected_cols, "%s: queue visual matches feed cursor" % label)
 	t.eq(screen.board_view.queues_remaining, expected_cols, "%s: board queues match feed cursor" % label)
+	for q in range(level.queues.size()):
+		t.check(absf(screen.board_view.queue_visual_offset(q)) < 0.01, "%s: queue %d visual shift settled" % [label, q])
 	var parked_by_idx: Dictionary = {}
 	for p in state.parked:
 		parked_by_idx[p.vehicle_index] = p
@@ -181,6 +185,7 @@ func _initialize() -> void:
 	print("Running Operator UI flow tests (Godot %s)" % Engine.get_version_info()["string"])
 	await _test_initial_and_hud()
 	await _test_graphics_assets()
+	await _test_fonts_and_assets()
 	await _test_rejected_feedback()
 	await _test_legal_dispatch_timer_and_visuals()
 	await _test_input_locks()
@@ -732,6 +737,7 @@ func _test_save_and_settings() -> void:
 	t.eq(screen2.overlay_view.settings_sound, true, "default sound setting shown")
 	t.eq(screen2.overlay_view.settings_music, true, "default music setting shown")
 	t.eq(screen2.overlay_view.settings_auto_play, true, "default auto play on idle setting shown")
+	t.eq(screen2.overlay_view.settings_theme, "system", "default theme setting shown")
 
 	# Open settings from READY after a dispatch: timer pauses and resumes on close.
 	await screen2.request_dispatch("v0")
@@ -743,6 +749,18 @@ func _test_save_and_settings() -> void:
 	t.check(screen2.run_timer.is_paused(), "settings pauses hidden timer")
 	now[0] += 500
 	t.eq(screen2.run_timer.elapsed_ms(), 50, "timer frozen while settings open")
+	# Theme selector: System / Light / Dark buttons switch the live palette.
+	for i in range(Palette.THEME_MODES.size()):
+		var theme_id: String = Palette.THEME_MODES[i]
+		t.eq(screen2.overlay_view.button_at(screen2.overlay_view._settings_theme_button_center(i)), "settings_theme_" + theme_id, "theme button %s hit" % theme_id)
+	screen2._handle_pointer(screen2.overlay_view._settings_theme_button_center(1))
+	t.eq(str(screen2.save_store.get_settings()["theme"]), "light", "light theme saved")
+	t.eq(screen2.overlay_view.settings_theme, "light", "light theme selected")
+	t.check(not Palette.is_dark(), "light palette applied")
+	screen2._handle_pointer(screen2.overlay_view._settings_theme_button_center(2))
+	t.eq(str(screen2.save_store.get_settings()["theme"]), "dark", "dark theme saved")
+	t.eq(screen2.overlay_view.settings_theme, "dark", "dark theme selected")
+	t.check(Palette.is_dark(), "dark palette applied")
 	# Toggle sound + music icon buttons.
 	screen2._handle_pointer(screen2.overlay_view._settings_sound_center())
 	t.eq(screen2.overlay_view.settings_sound, false, "sound toggle off")
@@ -796,8 +814,23 @@ func _test_save_and_settings() -> void:
 	t.eq(screen3.overlay_view.settings_sound, false, "persisted sound setting reloaded")
 	t.eq(screen3.overlay_view.settings_music, false, "persisted music setting reloaded")
 	t.eq(screen3.overlay_view.settings_auto_play, false, "persisted auto play setting reloaded")
+	t.eq(screen3.overlay_view.settings_theme, "dark", "persisted theme setting reloaded")
 	await _free_screen(screen3, false)
 	_cleanup_save_file(save_path)
+	Palette.apply_theme("system")
+
+
+func _test_fonts_and_assets() -> void:
+	t.eq(Fonts.heading(), load("res://assets/fonts/comfortaa.ttf"), "Comfortaa heading font loads")
+	t.eq(Fonts.body(), load("res://assets/fonts/ebgaramond.ttf"), "EB Garamond body font loads")
+	t.eq(Fonts.body_italic(), load("res://assets/fonts/ebgaramond_italic.ttf"), "EB Garamond italic font loads")
+	t.check(AssetArt.CRT_MONITOR != null and AssetArt.CRT_MONITOR.get_width() == 780, "CRT monitor asset loads")
+	t.check(AssetArt.BUS_PLATFORMS != null and AssetArt.BUS_PLATFORMS.get_width() == 1262, "bus platforms asset loads")
+	t.check(AssetArt.TERMINAL_INDOORS != null and AssetArt.TERMINAL_INDOORS.get_width() == 1239, "terminal indoors asset loads")
+	t.eq(Palette.resolve_is_dark("system", true), true, "system follows dark phone setting")
+	t.eq(Palette.resolve_is_dark("system", false), false, "system follows light phone setting")
+	t.eq(Palette.resolve_is_dark("light", true), false, "explicit light overrides dark system")
+	t.eq(Palette.resolve_is_dark("dark", false), true, "explicit dark overrides light system")
 
 
 func _test_level_select_and_progression() -> void:
@@ -1330,7 +1363,8 @@ func _test_audio_and_coverage() -> void:
 
 func _test_parallel_triggers() -> void:
 	# Boarding evaluation must wait until the dispatched bus has actually
-	# arrived at its platform; then all waiting slots board/refill concurrently.
+	# arrived at its platform; boarding token flights run concurrently while
+	# queue refills animate one tourist at a time.
 	var screen = await _spawn_screen(Callable(), false)
 	screen.animation_speed_scale = 2.0
 	var initial = Core.initial_state(screen.level)
@@ -1351,17 +1385,17 @@ func _test_parallel_triggers() -> void:
 		for child in screen.board_view.get_children():
 			if child is TouristToken:
 				tokens += 1
-		if tokens >= 4:
+		if tokens >= 2:
 			break
 		await process_frame
 		frames += 1
-	t.check(tokens >= 4, "two slots board and refill concurrently after arrival (tokens=%d frames=%d)" % [tokens, frames])
+	t.check(tokens >= 2, "boarding/refill token flights start after arrival (tokens=%d frames=%d)" % [tokens, frames])
 	t.check(frames > 0, "boarding evaluation waited for arrival animation")
 	t.eq(str((screen._visual_vehicle_state.get("v0", {}) as Dictionary).get("location", "")), "parking", "bus parked before boarding evaluation triggers")
 	var expected_cache: Dictionary = Solver.new_cache()
 	var exp0 = Core.apply_action(screen.level, initial, "v0", {"solver_cache": expected_cache})
-	t.eq(screen._visual_waiting, exp0.state_after.waiting_slots, "waiting row updated at arrival-triggered evaluation")
 	await _wait_ui_idle(screen, 1200)
+	t.eq(screen._visual_waiting, exp0.state_after.waiting_slots, "waiting row updated after sequential refill animations settle")
 	t.eq(screen.mode, UI.READY, "arrival-triggered evaluation settles back to READY")
 	t.eq(Core.canonical_key(screen.level, screen.state), Core.canonical_key(screen.level, exp0.state_after), "parallel triggers match core action")
 	_assert_visual_sync(screen, "parallel triggers final")
@@ -1386,33 +1420,52 @@ func _test_parallel_triggers() -> void:
 	# deadlock arrivals (queue head must ignore later queued arrivals), and all
 	# arrival-triggered boarding/departures must still reach WON.
 	screen = await _spawn_screen(Callable(), false)
-	screen.animation_speed_scale = 4.0
+	screen.animation_speed_scale = 2.0
 	var witness: Array = screen.level.solver_metadata.get("witness", [])
 	for raw_vid in witness:
 		screen.request_dispatch(str(raw_vid))
 	t.check(screen.state.is_won(), "rapid full-witness taps apply all logical actions")
 	var rapid_tokens: bool = false
-	var rapid_priority: bool = false
-	var rapid_last_owner: String = ""
 	var rapid_frames: int = 0
 	while rapid_frames < 1400 and screen.mode != UI.WON:
 		for child2 in screen.board_view.get_children():
 			if child2 is TouristToken:
 				rapid_tokens = true
 				break
-		var r_owner: String = str(screen._lane_owner_vid)
-		if r_owner != rapid_last_owner:
-			if r_owner != "" and screen._arrivals_in_flight > 0 and not screen._lane_departure_queue.is_empty():
-				rapid_priority = true
-			rapid_last_owner = r_owner
 		await process_frame
 		rapid_frames += 1
 	t.eq(screen.mode, UI.WON, "rapid multi-tap arrival/boarding workflow does not deadlock")
 	t.check(rapid_tokens, "rapid multi-tap workflow plays boarding flights after arrivals")
-	t.check(rapid_priority, "approaching bus gets lane priority over waiting departures")
 	t.eq(screen._approach_wait_queue.size(), 0, "approach waiting queue drains")
 	t.check(screen._preferred_bays.is_empty(), "approach bay preferences drain")
 	_assert_visual_sync(screen, "rapid full-witness final")
+	await _free_screen(screen)
+
+	# Approaching buses get lane priority over waiting departures.
+	screen = await _spawn_screen(Callable(), true)
+	var lane_gen: int = screen._animation_generation
+	screen._lane_owner_vid = ""
+	screen._lane_arrival_queue = ["arrival_bus"]
+	screen._lane_departure_queue = ["departure_bus"]
+	var dep_done: Array = [false]
+	var dep_job: Callable = func() -> void:
+		await screen._wait_for_lane_departure("departure_bus", lane_gen)
+		dep_done[0] = true
+	dep_job.call()
+	await process_frame
+	t.check(not dep_done[0], "departure waits while an approach is queued")
+	t.eq(screen._lane_owner_vid, "", "departure does not take the lane ahead of an approach")
+	var arr_done: Array = [false]
+	var arr_job: Callable = func() -> void:
+		await screen._wait_for_lane_arrival("arrival_bus", lane_gen)
+		arr_done[0] = true
+	arr_job.call()
+	await process_frame
+	t.check(arr_done[0], "approaching bus gets lane priority over waiting departure")
+	t.eq(screen._lane_owner_vid, "arrival_bus", "approach owns lane while departure waits")
+	screen._release_lane("arrival_bus")
+	await process_frame
+	t.check(dep_done[0], "departure proceeds after approach clears the lane")
 	await _free_screen(screen)
 
 	# Prefer a currently vacant platform bay over waiting for an occupied bay:
@@ -1576,12 +1629,12 @@ func _test_demo_mode() -> void:
 	_cleanup_save_file(save_path)
 	var app = await _spawn_app(save_path)
 	var select_view = app.current_view
-	t.eq(select_view.idle_timeout_seconds, 5.0, "idle auto-play delay starts at 5 seconds")
+	t.eq(select_view.idle_timeout_seconds, 15.0, "idle auto-play delay starts at 15 seconds")
 	t.check(bool(app.save_store.get_settings().get("autoPlay", false)), "auto play on idle defaults on")
 	t.check(not select_view.has_method("_header_demo_center"), "no demo icon anywhere on level select")
-	# Idle 5 seconds -> solver demo starts automatically.
-	select_view._process(4.9)
-	t.check(app.current_view == select_view and app.level_screen == null, "no auto play before 5 seconds idle")
+	# Idle 15 seconds -> solver demo starts automatically.
+	select_view._process(14.9)
+	t.check(app.current_view == select_view and app.level_screen == null, "no auto play before 15 seconds idle")
 	select_view._process(0.2)
 	var screen = app.level_screen
 	t.check(screen != null and screen.demo_mode, "idle timeout opens solver auto-play mode")
@@ -1608,9 +1661,9 @@ func _test_demo_mode() -> void:
 	t.check(app.active_level_id == "" and app.current_view != null and app.current_view != screen, "Android Back exits demo to level select")
 	# Activity resets idle timer; changing setting to off disables auto-play.
 	var select_again = app.current_view
-	select_again._process(4.0)
+	select_again._process(14.0)
 	select_again._handle_pointer(Vector2(2.0, 2.0))
-	select_again._process(4.0)
+	select_again._process(14.0)
 	t.check(app.current_view == select_again and app.level_screen == null, "tap resets idle auto-play timer")
 	select_again._handle_pointer(select_again._header_settings_center())
 	t.check(select_again.settings_open, "level select settings open for auto-play toggle test")
@@ -1618,13 +1671,13 @@ func _test_demo_mode() -> void:
 	select_again._handle_pointer(select_again.settings_overlay._settings_auto_play_center())
 	t.eq(bool(app.save_store.get_settings().get("autoPlay", true)), false, "auto play on idle toggled off on level select")
 	select_again._handle_pointer(select_again.settings_overlay._settings_close_center())
-	select_again._process(6.0)
+	select_again._process(15.1)
 	t.check(app.current_view == select_again and app.level_screen == null, "auto play disabled prevents idle demo")
 	select_again._handle_pointer(select_again._header_settings_center())
 	select_again._handle_pointer(select_again.settings_overlay._settings_auto_play_center())
 	select_again._handle_pointer(select_again.settings_overlay._settings_close_center())
 	t.eq(bool(app.save_store.get_settings().get("autoPlay", false)), true, "auto play on idle toggled back on")
-	select_again._process(5.1)
+	select_again._process(15.1)
 	var demo2 = app.level_screen
 	t.check(demo2 != null and demo2.demo_mode, "demo restarts after idle once re-enabled")
 	demo2.instant_animations = true
@@ -1634,33 +1687,48 @@ func _test_demo_mode() -> void:
 		await process_frame
 		wait_active += 1
 	t.check(demo2._auto_play_active, "auto-play active on demo screen")
-	# Board tap stops auto-play only and stays on the current screen.
+	# Board tap stops auto-play and converts the demo into a normal playable level.
 	demo2._handle_pointer(Vector2(200.0, 400.0))
 	t.check(not demo2._auto_play_active, "board tap stops auto-play")
-	t.check(app.level_screen == demo2 and app.current_view == demo2 and demo2.demo_mode, "board tap keeps level screen open (no level selector)")
-	# Tap also stops auto-play but still executes the tapped icon.
-	demo2._start_auto_play()
-	t.check(demo2._auto_play_active, "auto-play restarted for icon tap test")
-	demo2._handle_pointer(demo2.overlay_view._hud_settings_center())
-	t.check(not demo2._auto_play_active, "icon tap also switches off auto-play")
-	t.eq(demo2.mode, UI.SETTINGS, "icon tap still opens Settings")
-	t.check(app.level_screen == demo2, "icon tap does not open level selector")
-	# Toggling Auto Play off/on in demo Settings resumes on idle after close.
-	demo2._handle_pointer(demo2.overlay_view._settings_auto_play_center())
-	t.eq(bool(app.save_store.get_settings().get("autoPlay", true)), false, "demo Settings toggles auto-play off")
-	demo2._handle_pointer(demo2.overlay_view._settings_auto_play_center())
-	t.eq(bool(app.save_store.get_settings().get("autoPlay", false)), true, "demo Settings toggles auto-play on")
-	demo2._handle_pointer(demo2.overlay_view._settings_close_center())
-	t.eq(demo2.mode, UI.READY, "demo Settings closes back to READY")
-	t.check(not demo2._auto_play_active, "auto-play waits for idle after settings close")
-	demo2._process(5.1)
-	t.check(demo2._auto_play_active, "auto-play starts on idle after off/on toggle")
-	# Top-bar Levels icon stops auto-play and opens level selector.
-	demo2.demo_loop = false
+	t.check(not demo2.demo_mode and not demo2.overlay_view.demo_mode, "board tap converts demo to playable level")
+	t.check(app.level_screen == demo2 and app.current_view == demo2, "converted level stays open")
+	t.eq(demo2.mode, UI.READY, "converted demo is ready for play")
+	t.check(not demo2.run_timer.is_started(), "converted level starts with an idle run timer")
+	# Returning via Levels and idling starts a fresh demo for icon tap tests.
 	demo2._handle_pointer(demo2.overlay_view._hud_levels_center())
 	await process_frame
+	t.check(app.level_screen == null and app.current_view != null and not app.current_view.vault_mode, "Levels exits converted level to level select")
+	app.current_view._process(15.1)
+	var demo3 = app.level_screen
+	t.check(demo3 != null and demo3.demo_mode, "fresh demo starts from level select idle")
+	demo3.instant_animations = true
+	demo3.demo_loop = true
+	var wait_demo3: int = 0
+	while wait_demo3 < 20 and not demo3._auto_play_active:
+		await process_frame
+		wait_demo3 += 1
+	t.check(demo3._auto_play_active, "demo auto-play active for icon tap test")
+	# Tap also stops auto-play but still executes the tapped icon.
+	demo3._handle_pointer(demo3.overlay_view._hud_settings_center())
+	t.check(not demo3._auto_play_active, "icon tap also switches off auto-play")
+	t.eq(demo3.mode, UI.SETTINGS, "icon tap still opens Settings")
+	t.check(app.level_screen == demo3 and demo3.demo_mode, "icon tap keeps demo open behind Settings")
+	# Toggling Auto Play off/on in demo Settings resumes on idle after close.
+	demo3._handle_pointer(demo3.overlay_view._settings_auto_play_center())
+	t.eq(bool(app.save_store.get_settings().get("autoPlay", true)), false, "demo Settings toggles auto-play off")
+	demo3._handle_pointer(demo3.overlay_view._settings_auto_play_center())
+	t.eq(bool(app.save_store.get_settings().get("autoPlay", false)), true, "demo Settings toggles auto-play on")
+	demo3._handle_pointer(demo3.overlay_view._settings_close_center())
+	t.eq(demo3.mode, UI.READY, "demo Settings closes back to READY")
+	t.check(not demo3._auto_play_active, "auto-play waits for idle after settings close")
+	demo3._process(15.1)
+	t.check(demo3._auto_play_active, "auto-play starts on idle after off/on toggle")
+	# Top-bar Levels icon stops auto-play and opens level selector.
+	demo3.demo_loop = false
+	demo3._handle_pointer(demo3.overlay_view._hud_levels_center())
+	await process_frame
 	t.check(app.level_screen == null and app.current_view != null and not app.current_view.vault_mode, "Levels button exits auto-play to level select")
-	app.current_view._process(5.1)
+	app.current_view._process(15.1)
 	var demo4 = app.level_screen
 	t.check(demo4 != null and demo4.demo_mode, "demo starts for Vault/Levels navigation test")
 	demo4.instant_animations = true
@@ -1673,6 +1741,45 @@ func _test_demo_mode() -> void:
 	app.current_view._handle_pointer(app.current_view._header_levels_center())
 	await process_frame
 	t.eq(app.current_view.vault_mode, false, "Levels button returns from Vault to level select after demo")
+	# Idle auto-play is global across views but blocked while a run timer is active.
+	app._show_vault()
+	await process_frame
+	var vault_idle_view = app.current_view
+	t.check(vault_idle_view.vault_mode, "Vault screen open for global idle test")
+	vault_idle_view._process(15.1)
+	var demo_vault = app.level_screen
+	t.check(demo_vault != null and demo_vault.demo_mode, "idle auto-play starts from Vault screen")
+	demo_vault.instant_animations = true
+	demo_vault.demo_loop = false
+	await process_frame
+	demo_vault._handle_pointer(demo_vault.overlay_view._hud_levels_center())
+	await process_frame
+	app._open_level("level-0001")
+	await _wait_level_screen(app)
+	var fresh_level_screen = app.level_screen
+	await process_frame
+	fresh_level_screen._process(14.9)
+	t.check(app.level_screen == fresh_level_screen and not fresh_level_screen.demo_mode, "fresh level screen waits 15s before idle demo")
+	fresh_level_screen._process(0.2)
+	var demo_from_level = app.level_screen
+	t.check(demo_from_level != null and demo_from_level != fresh_level_screen and demo_from_level.demo_mode, "idle auto-play starts from fresh level screen")
+	demo_from_level.instant_animations = true
+	demo_from_level.demo_loop = false
+	await process_frame
+	demo_from_level._handle_pointer(demo_from_level.overlay_view._hud_levels_center())
+	await process_frame
+	# A running level timer blocks idle auto-play.
+	app._open_level("level-0001")
+	await _wait_level_screen(app)
+	var active_screen = app.level_screen
+	await process_frame
+	var witness_start: Array = active_screen.level.solver_metadata.get("witness", [])
+	active_screen.request_dispatch(str(witness_start[0]))
+	t.check(active_screen.run_timer.is_running(), "active run timer running for idle-block test")
+	active_screen._process(15.1)
+	t.check(app.level_screen == active_screen and not active_screen.demo_mode, "active run timer blocks idle auto-play")
+	active_screen.instant_animations = true
+	await _wait_ui_idle(active_screen, 1200)
 	await _free_screen(app, true)
 	_cleanup_save_file(save_path)
 

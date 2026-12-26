@@ -197,10 +197,12 @@ static func _dispatch_core(level: LevelDef, state: GameState, vehicle_index: int
 		})
 
 	# Parallel-friendly boarding cycle: each cycle sweeps every waiting slot
-	# (a slot may board at most one tourist per cycle and is refilled immediately
-	# from the feed), then removes full buses and frees their platforms. Repeat
-	# until no waiting tourist can board any present bus. Bus choice stays
-	# deterministic: fewest remaining seats, tie -> oldest parked (parked order).
+	# (a slot may board at most one tourist per cycle and is left empty during
+	# the sweep), then removes full buses and frees their platforms, then in a
+	# separate refill phase sweeps vacant slots left-to-right to pull feed
+	# replacements. Repeat until no waiting tourist can board any present bus.
+	# Bus choice stays deterministic: fewest remaining seats, tie -> oldest
+	# parked (parked order).
 	var cycle: int = 0
 	while true:
 		cycle += 1
@@ -239,17 +241,6 @@ static func _dispatch_core(level: LevelDef, state: GameState, vehicle_index: int
 					"capacity": chosen_def.capacity,
 					"cycle": cycle,
 				})
-			if feed_cursor < level.feed_stream.size():
-				var refill_color: String = level.feed_stream[feed_cursor]
-				feed_cursor += 1
-				waiting[slot] = refill_color
-				if collect_events:
-					events.append({
-						"type": "slot_refilled",
-						"slot": slot,
-						"color": refill_color,
-						"cycle": cycle,
-					})
 		# End of waiting-slot sweep: full buses leave, freeing their bays.
 		var pos2: int = 0
 		while pos2 < parked.size():
@@ -267,6 +258,22 @@ static func _dispatch_core(level: LevelDef, state: GameState, vehicle_index: int
 				parked.remove_at(pos2)
 			else:
 				pos2 += 1
+		# Separate refill phase: sweep vacant waiting slots left-to-right and
+		# pull replacement tourists from the feed before the next cycle.
+		if boarded_any:
+			for slot in range(waiting.size()):
+				if waiting[slot] != "" or feed_cursor >= level.feed_stream.size():
+					continue
+				var refill_color: String = level.feed_stream[feed_cursor]
+				feed_cursor += 1
+				waiting[slot] = refill_color
+				if collect_events:
+					events.append({
+						"type": "slot_refilled",
+						"slot": slot,
+						"color": refill_color,
+						"cycle": cycle,
+					})
 		if not boarded_any:
 			break
 

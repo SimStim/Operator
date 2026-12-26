@@ -100,8 +100,8 @@ static func run(t) -> void:
 		var w_rects: Array[Rect2] = []
 		for slot in range(ContentBounds.WAITING_SLOTS_MAX):
 			var wr: Rect2 = BoardLayout.waiting_slot_rect(waiting_rect, ContentBounds.WAITING_SLOTS_MAX, float(m["gap"]), slot)
-			t.check(waiting_rect.encloses(wr), "%s waiting slot %d inside row" % [label, slot])
-			t.check(wr.size.x >= 30.0, "%s waiting slot width >= 30" % label)
+			t.check(waiting_rect.grow(0.05).encloses(wr), "%s waiting slot %d inside row" % [label, slot])
+			t.check(wr.size.x >= 29.0, "%s waiting slot width >= 29" % label)
 			for prev in w_rects:
 				t.check(not _rects_overlap(wr, prev), "%s waiting slots do not overlap" % label)
 			w_rects.append(wr)

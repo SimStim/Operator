@@ -3,36 +3,34 @@ extends Control
 ## placeholder. No prose labels; numbers appear only on the result panel.
 
 const Palette = preload("res://src/themes/default_palette.gd")
+const Fonts = preload("res://src/themes/fonts.gd")
 const FrankArt = preload("res://src/presentation/frank_art.gd")
 const AssetArt = preload("res://src/presentation/asset_art.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 
 const VAULT_WARNING_TEXT: String = "Entering the Vault will forfeit the current level."
 const OUT_OF_MOVES_TEXT: String = "Out of valid moves"
-const GODOT_LICENSE_TITLE: String = "Godot Engine — MIT License"
-const GODOT_LICENSE_TEXT: String = """Copyright (c) 2014-present Godot Engine contributors.
+const THEME_CHOICES: Array[String] = ["system", "light", "dark"]
+const THEME_LABELS: Dictionary = {"system": "System", "light": "Light", "dark": "Dark"}
+const LICENSES_TITLE: String = "Licenses"
+const LICENSES_TEXT: String = """The EB Garamond font was designed by Georg Duffner and Octavio Pardo. Copyright 2017 The EB Garamond Project Authors.
+
+The Comfortaa font was designed by Johan Aakerlund. Copyright 2011 The Comfortaa Project.
+
+These fonts are licensed under the Open Font License (https://openfontlicense.org/), which allows use in any product or project—print or digital, commercial or otherwise.
+
+Godot Engine
+
+Copyright (c) 2014-present Godot Engine contributors.
 Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-The Godot Engine icon is licensed under Creative Commons Attribution 4.0
-International (Godot Engine contributors)."""
+The Godot Engine icon is licensed under Creative Commons Attribution 4.0 International (Godot Engine contributors)."""
 
 var mode: String = UI.READY
 var elapsed_ms: int = 0
@@ -41,6 +39,7 @@ var result_breakdown: Dictionary = {}
 var settings_sound: bool = true
 var settings_music: bool = true
 var settings_auto_play: bool = true
+var settings_theme: String = "system"
 var vault_available: bool = true
 var vault_target_rect: Rect2 = Rect2()
 var modal_hud_enabled: bool = true
@@ -118,10 +117,11 @@ func hide_frank_quip() -> void:
 	queue_redraw()
 
 
-func set_settings(sound_on: bool, music_on: bool, auto_play_on: bool = true) -> void:
+func set_settings(sound_on: bool, music_on: bool, auto_play_on: bool = true, theme_mode: String = "system") -> void:
 	settings_sound = sound_on
 	settings_music = music_on
 	settings_auto_play = auto_play_on
+	settings_theme = theme_mode if THEME_CHOICES.has(theme_mode) else "system"
 	queue_redraw()
 
 
@@ -238,8 +238,34 @@ func _settings_panel_rect() -> Rect2:
 	var w: float = float(m["w"])
 	var h: float = float(m["h"])
 	var panel_w: float = w * 0.78
-	var panel_h: float = h * 0.34
+	var panel_h: float = h * 0.44
 	return Rect2((w - panel_w) * 0.5, (h - panel_h) * 0.5, panel_w, panel_h)
+
+
+func _settings_theme_button_rect(index: int) -> Rect2:
+	var panel: Rect2 = _settings_panel_rect()
+	var side_pad: float = panel.size.x * 0.07
+	var gap: float = panel.size.x * 0.035
+	var total_w: float = panel.size.x - side_pad * 2.0
+	var button_w: float = (total_w - gap * 2.0) / 3.0
+	var button_h: float = clampf(panel.size.y * 0.085, 42.0, 58.0)
+	var y: float = panel.position.y + panel.size.y * 0.20
+	var x: float = panel.position.x + side_pad + float(index) * (button_w + gap)
+	return Rect2(x, y, button_w, button_h)
+
+
+func _settings_theme_button_center(index: int) -> Vector2:
+	return _settings_theme_button_rect(index).get_center()
+
+
+func _settings_theme_label_area() -> Rect2:
+	var panel: Rect2 = _settings_panel_rect()
+	return Rect2(panel.position.x + panel.size.x * 0.08, panel.position.y, panel.size.x * 0.84, panel.size.y)
+
+
+func _settings_theme_label_y() -> float:
+	var panel: Rect2 = _settings_panel_rect()
+	return panel.position.y + panel.size.y * 0.125
 
 
 func _settings_toggle_radius() -> float:
@@ -250,22 +276,22 @@ func _settings_toggle_radius() -> float:
 
 func _settings_sound_center() -> Vector2:
 	var panel: Rect2 = _settings_panel_rect()
-	return Vector2(panel.position.x + panel.size.x * 0.22, panel.position.y + panel.size.y * 0.42)
+	return Vector2(panel.position.x + panel.size.x * 0.22, panel.position.y + panel.size.y * 0.53)
 
 
 func _settings_music_center() -> Vector2:
 	var panel: Rect2 = _settings_panel_rect()
-	return Vector2(panel.position.x + panel.size.x * 0.50, panel.position.y + panel.size.y * 0.42)
+	return Vector2(panel.position.x + panel.size.x * 0.50, panel.position.y + panel.size.y * 0.53)
 
 
 func _settings_auto_play_center() -> Vector2:
 	var panel: Rect2 = _settings_panel_rect()
-	return Vector2(panel.position.x + panel.size.x * 0.78, panel.position.y + panel.size.y * 0.42)
+	return Vector2(panel.position.x + panel.size.x * 0.78, panel.position.y + panel.size.y * 0.53)
 
 
 func _settings_close_center() -> Vector2:
 	var panel: Rect2 = _settings_panel_rect()
-	return Vector2(panel.position.x + panel.size.x * 0.50, panel.position.y + panel.size.y * 0.80)
+	return Vector2(panel.position.x + panel.size.x * 0.50, panel.position.y + panel.size.y * 0.86)
 
 
 func _settings_close_rect() -> Rect2:
@@ -351,10 +377,10 @@ func close_about_license() -> void:
 
 func _license_wrapped_lines(width: float, font_size: int) -> Array[String]:
 	var lines: Array[String] = []
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = Fonts.body()
 	if font == null:
 		return lines
-	for paragraph in GODOT_LICENSE_TEXT.split("\n"):
+	for paragraph in LICENSES_TEXT.split("\n"):
 		if paragraph.strip_edges() == "":
 			lines.append("")
 			continue
@@ -542,6 +568,9 @@ func button_at(pos: Vector2) -> String:
 				if hud_mode_settings != "":
 					return hud_mode_settings
 			var settings_panel: Rect2 = _settings_panel_rect()
+			for i in range(THEME_CHOICES.size()):
+				if _settings_theme_button_rect(i).grow(3.0).has_point(pos):
+					return "settings_theme_" + THEME_CHOICES[i]
 			var toggle_r: float = _settings_toggle_radius() * 1.25
 			if _hud_button_rect(_settings_sound_center(), toggle_r).has_point(pos):
 				return "settings_sound"
@@ -633,7 +662,7 @@ func _draw_hud(active: bool) -> void:
 func _draw_fail() -> void:
 	var panel: Rect2 = _fail_panel_rect()
 	_draw_box(panel, Color(Palette.PANEL, 0.97), Palette.WHITE, 16, 3)
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = Fonts.heading()
 	if font != null:
 		var text_size: int = int(clampf(panel.size.y * 0.115, float(Palette.BODY_FONT_SIZE), 34.0))
 		var text_w: float = font.get_string_size(OUT_OF_MOVES_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x
@@ -662,7 +691,7 @@ func _draw_confirm_vault() -> void:
 	var icon_center := Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.24)
 	var icon_side: float = min(panel.size.y * 0.18, panel.size.x * 0.14)
 	AssetArt.draw_fit(self, AssetArt.VAULT_DOOR, Rect2(icon_center - Vector2(icon_side, icon_side) * 0.5, Vector2(icon_side, icon_side)))
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = Fonts.body()
 	if font != null:
 		var font_size: int = Palette.BODY_FONT_SIZE
 		var text: String = VAULT_WARNING_TEXT
@@ -674,8 +703,8 @@ func _draw_confirm_vault() -> void:
 	_draw_text_button(layout["right_rect"], "Enter Vault")
 
 
-func _draw_centered_panel_text(text: String, area: Rect2, y: float, font_size: int) -> void:
-	var font: Font = ThemeDB.fallback_font
+func _draw_centered_panel_text(text: String, area: Rect2, y: float, font_size: int, heading: bool = true) -> void:
+	var font: Font = Fonts.heading() if heading else Fonts.body()
 	if font == null:
 		return
 	draw_string(font, Vector2(area.position.x, y),
@@ -684,7 +713,7 @@ func _draw_centered_panel_text(text: String, area: Rect2, y: float, font_size: i
 
 func _draw_text_button(rect: Rect2, label: String) -> void:
 	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.98), Palette.BORDER, int(clampf(rect.size.y * 0.28, 10.0, 24.0)), 2)
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = Fonts.heading()
 	if font == null:
 		return
 	var font_size: int = Palette.BODY_FONT_SIZE
@@ -704,7 +733,8 @@ func _draw_win() -> void:
 			"cleanScore": placeholder_score, "hintCalls": 0, "hintTotalPenalty": 0,
 			"finalScore": placeholder_score, "assisted": false,
 		}
-	var font: Font = ThemeDB.fallback_font
+	var body_font: Font = Fonts.body()
+	var heading_font: Font = Fonts.heading()
 	var text_color: Color = Palette.WHITE
 	var cx: float = panel.get_center().x
 	var total_score: int = int(bd.get("finalScore", placeholder_score))
@@ -721,24 +751,24 @@ func _draw_win() -> void:
 			badge_h
 		)
 		AssetArt.draw_fit(self, AssetArt.FRANK_PORTRAIT, badge_rect)
-		if font != null:
+		if heading_font != null:
 			var badge_text: String = "×" + str(max(1, hint_calls))
 			var badge_font: int = Palette.BODY_FONT_SIZE
-			draw_string(font, Vector2(badge_rect.end.x + panel.size.x * 0.025, badge_rect.get_center().y + badge_font * 0.34),
+			draw_string(heading_font, Vector2(badge_rect.end.x + panel.size.x * 0.025, badge_rect.get_center().y + badge_font * 0.34),
 				badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, badge_font, text_color)
 	# Top row: final total (star icon + big number).
 	var total_font: int = int(clampf(panel.size.y * 0.115, 26.0, 62.0))
 	var star_r: float = min(panel.size.y * 0.070, panel.size.x * 0.080)
 	var total_text: String = str(total_score)
 	var total_w: float = 0.0
-	if font != null:
-		total_w = font.get_string_size(total_text, HORIZONTAL_ALIGNMENT_LEFT, -1, total_font).x
+	if body_font != null:
+		total_w = body_font.get_string_size(total_text, HORIZONTAL_ALIGNMENT_LEFT, -1, total_font).x
 	var group_w: float = star_r * 2.0 + total_font * 0.35 + total_w
 	var total_y: float = panel.position.y + panel.size.y * 0.165
 	var star_x: float = cx - group_w * 0.5 + star_r
-	_draw_star_icon(Vector2(star_x, total_y), star_r, Color("#f1c84b"))
-	if font != null:
-		draw_string(font, Vector2(star_x + star_r * 1.35, total_y + total_font * 0.35), total_text,
+	_draw_star_icon(Vector2(star_x, total_y), star_r, Palette.GOLD)
+	if body_font != null:
+		draw_string(body_font, Vector2(star_x + star_r * 1.35, total_y + total_font * 0.35), total_text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, total_font, text_color)
 	# Word/number score breakdown rows (time penalty only; elapsed seconds omitted).
 	var rows: Array = [
@@ -753,13 +783,14 @@ func _draw_win() -> void:
 	for i in range(rows.size()):
 		var row: Dictionary = rows[i]
 		var row_y: float = row_start + row_step * float(i)
-		if font != null:
-			draw_string(font, Vector2(panel.position.x + panel.size.x * 0.18, row_y + row_font * 0.34), str(row["label"]),
+		if heading_font != null:
+			draw_string(heading_font, Vector2(panel.position.x + panel.size.x * 0.18, row_y + row_font * 0.34), str(row["label"]),
 				HORIZONTAL_ALIGNMENT_LEFT, -1, row_font, text_color)
+		if body_font != null:
 			var value_text: String = str(row["value"])
 			if bool(row.get("negative", false)):
 				value_text = "-" + value_text
-			draw_string(font, Vector2(panel.position.x + panel.size.x * 0.47, row_y + row_font * 0.34), value_text,
+			draw_string(body_font, Vector2(panel.position.x + panel.size.x * 0.47, row_y + row_font * 0.34), value_text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, row_font, text_color)
 	if next_available:
 		_draw_win_next_button(panel)
@@ -768,7 +799,7 @@ func _draw_win() -> void:
 func _draw_win_next_button(panel: Rect2) -> void:
 	var rect: Rect2 = _win_next_rect(panel)
 	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.98), Palette.BORDER, int(clampf(rect.size.y * 0.28, 10.0, 24.0)), 2)
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = Fonts.heading()
 	if font == null:
 		return
 	var label: String = "Next level"
@@ -836,7 +867,7 @@ func _draw_frank_quip() -> void:
 		portrait_h
 	)
 	AssetArt.draw_fit(self, AssetArt.FRANK_PORTRAIT, portrait_rect)
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = Fonts.body_italic()
 	if font != null and frank_quip != "":
 		var text_x: float = portrait_rect.end.x + portrait_pad * 1.6
 		var text_w: float = scaled.end.x - text_x - portrait_pad * 1.6
@@ -870,7 +901,7 @@ func _draw_vault_button(center: Vector2, radius: float, alpha: float, _available
 		var badge_c: Vector2 = center + Vector2(radius * 0.70, -radius * 0.70)
 		var badge_r: float = max(9.0, radius * 0.42)
 		draw_circle(badge_c, badge_r, Palette.WHITE)
-		var font: Font = ThemeDB.fallback_font
+		var font: Font = Fonts.heading()
 		if font != null:
 			var font_size: int = int(max(12.0, badge_r * 1.25))
 			var text: String = str(vault_count)
@@ -903,17 +934,34 @@ func _draw_settings() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55), true)
 	var panel: Rect2 = _settings_panel_rect()
 	_draw_box(panel, Palette.PANEL, Palette.WHITE, 18, 3)
+	var body: int = Palette.BODY_FONT_SIZE
+	_draw_centered_panel_text("Theme", _settings_theme_label_area(), _settings_theme_label_y(), body)
+	for i in range(THEME_CHOICES.size()):
+		var theme_id: String = THEME_CHOICES[i]
+		_draw_theme_button(_settings_theme_button_rect(i), str(THEME_LABELS.get(theme_id, theme_id)), theme_id == settings_theme)
 	var tr: float = _settings_toggle_radius()
 	_draw_toggle_button(_settings_sound_center(), tr, "sound", settings_sound)
 	_draw_toggle_button(_settings_music_center(), tr, "music", settings_music)
 	_draw_toggle_button(_settings_auto_play_center(), tr, "auto", settings_auto_play)
 	var label_y: float = _settings_sound_center().y + tr + 30.0
-	var body: int = Palette.BODY_FONT_SIZE
 	_draw_centered_panel_text("Sound", Rect2(panel.position.x + panel.size.x * 0.04, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, body)
 	_draw_centered_panel_text("Music", Rect2(panel.position.x + panel.size.x * 0.32, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, body)
 	_draw_centered_panel_text("Auto Play", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, body)
 	_draw_centered_panel_text("on Idle", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y + float(body) * 1.18, body)
 	_draw_text_button(_settings_close_rect(), "Close")
+
+
+func _draw_theme_button(rect: Rect2, label: String, selected: bool) -> void:
+	var fill: Color = Color(Palette.ACCENT, 0.22) if selected else Color(Palette.PANEL, 0.72)
+	var border: Color = Palette.ACCENT if selected else Palette.BORDER
+	_draw_box(rect, fill, border, int(clampf(rect.size.y * 0.30, 10.0, 20.0)), 3 if selected else 2)
+	var font: Font = Fonts.heading()
+	if font == null:
+		return
+	var font_size: int = Fonts.fit_size(font, label, Palette.BODY_FONT_SIZE, rect.size.x - 14.0, 14)
+	var ts: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	draw_string(font, Vector2(rect.get_center().x - ts.x * 0.5, rect.get_center().y + ts.y * 0.32),
+		label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.WHITE)
 
 
 func _draw_about() -> void:
@@ -940,7 +988,7 @@ func _draw_about() -> void:
 	cursor_y += portrait_h + 10.0
 	_draw_centered_panel_text("Operator", title_area, cursor_y + title_h * 0.78, title_font)
 	cursor_y += title_h + body_h
-	_draw_centered_panel_text("Made with Godot", title_area, cursor_y + body_h * 0.78, Palette.BODY_FONT_SIZE)
+	_draw_centered_panel_text("Made with Godot", title_area, cursor_y + body_h * 0.78, Palette.BODY_FONT_SIZE, false)
 	cursor_y += body_h + 8.0
 	var godot_rect := Rect2(panel.get_center().x - godot_h * 0.5, cursor_y, godot_h, godot_h)
 	AssetArt.draw_fit(self, AssetArt.GODOT_ICON, godot_rect)
@@ -952,15 +1000,16 @@ func _draw_about_license() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.72), true)
 	var panel: Rect2 = _about_license_panel_rect()
 	_draw_box(panel, Palette.PANEL, Palette.WHITE, 20, 3)
-	var font: Font = ThemeDB.fallback_font
-	if font != null:
+	var heading_font: Font = Fonts.heading()
+	var body_font: Font = Fonts.body()
+	if heading_font != null:
 		var title_size: int = Palette.BODY_FONT_SIZE
-		var title_w: float = font.get_string_size(GODOT_LICENSE_TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
-		draw_string(font, Vector2(panel.get_center().x - title_w * 0.5, panel.position.y + clampf(panel.size.y * 0.065, 32.0, 52.0)),
-			GODOT_LICENSE_TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, Palette.WHITE)
+		var title_w: float = heading_font.get_string_size(LICENSES_TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+		draw_string(heading_font, Vector2(panel.get_center().x - title_w * 0.5, panel.position.y + clampf(panel.size.y * 0.065, 32.0, 52.0)),
+			LICENSES_TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, Palette.WHITE)
 	var scroll_rect: Rect2 = _about_license_scroll_rect()
 	var line_step: float = float(Palette.BODY_FONT_SIZE) * 1.35
-	if font != null:
+	if body_font != null:
 		var lines: Array[String] = _license_wrapped_lines(scroll_rect.size.x - 16.0, Palette.BODY_FONT_SIZE)
 		var content_h: float = float(lines.size()) * line_step
 		var max_scroll: float = maxf(0.0, content_h - scroll_rect.size.y)
@@ -969,7 +1018,7 @@ func _draw_about_license() -> void:
 			var y: float = scroll_rect.position.y - _about_license_scroll + float(i) * line_step
 			if y < scroll_rect.position.y - 0.01 or y + line_step > scroll_rect.end.y + 0.01:
 				continue
-			draw_string(font, Vector2(scroll_rect.position.x, y + float(Palette.BODY_FONT_SIZE) * 0.82),
+			draw_string(body_font, Vector2(scroll_rect.position.x, y + float(Palette.BODY_FONT_SIZE) * 0.82),
 				lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, Palette.BODY_FONT_SIZE, Palette.WHITE)
 		if max_scroll > 0.5:
 			var track := Rect2(scroll_rect.end.x - 3.0, scroll_rect.position.y, 3.0, scroll_rect.size.y)
@@ -989,7 +1038,7 @@ func _draw_toggle_button(center: Vector2, radius: float, icon_name: String, acti
 	if icon_name == "sound":
 		_draw_speaker_icon(center, radius * 0.50, color)
 	elif icon_name == "auto":
-		var font: Font = ThemeDB.fallback_font
+		var font: Font = Fonts.heading()
 		if font != null:
 			var text: String = "ON" if active else "OFF"
 			var font_size: int = Palette.BODY_FONT_SIZE
