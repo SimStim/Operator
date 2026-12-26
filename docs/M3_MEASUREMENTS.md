@@ -49,7 +49,7 @@ Desktop headless solver benchmark (`tools/benchmark_solver.gd`):
 
 Emulator APK measurements (debug):
 
-- Free debug APK: 27,596,111 bytes (~26.3 MiB); paid debug APK: 27,600,650 bytes (~26.3 MiB). With a disposable local test keystore (deleted after the run, never in the repo), free release APK: 26,014,576 bytes (~24.8 MiB) and paid release APK: 26,019,115 bytes (~24.8 MiB), both scanned clean/expected. These are prebuilt-template APKs; signed release AAB size remains a release task (expected well below the 50 MB target, to be measured on the first signed AAB).
+- Free debug APK: 27,596,111 bytes (~26.3 MiB); paid debug APK: 27,600,650 bytes (~26.3 MiB). With a disposable local test keystore (deleted after the run, never in the repo), free release APK: 26,014,576 bytes (~24.8 MiB) and paid release APK: 26,019,115 bytes (~24.8 MiB), both scanned clean/expected. These are prebuilt-template APKs. Post-M5 (2026-12-26) first Gradle AABs signed with the real Nextcloud release key: free 33,066,875 bytes / paid 33,070,168 bytes (~31.5 MiB each), scans clean/expected.
 - Cold start (force-stop then `am start -W`): free `TotalTime 737 ms`, Android fully drawn +2.871 s, Godot first scene `ready_ms=2511`; paid `TotalTime 952 ms`, fully drawn +3.315 s. Viewport reported 720×1600 (9:20).
 - Frame timing with `--operator-perf-probe`: first 120-frame window 53.7 fps avg 18.61 ms, max 149.89 ms (startup/shader compile); all subsequent idle windows 60.0 fps avg/max 16.67 ms; during exited animations 56.2 fps avg 17.8 ms, max 61.24 ms. No script errors in logcat.
 - Solver latency on emulator (same log marker): first legal dispatch `v0` 2,683 µs (2.68 ms, includes first early-doom cache fill), subsequent `v1` 366 µs. Auto-finish/early-doom remain comfortably under the 50 ms input-delay target for current levels.
@@ -57,15 +57,15 @@ Emulator APK measurements (debug):
 
 ## 5. Free/paid flavor first cut and artifact scan
 
-- `tools/export_presets.template.cfg` + `tools/generate_export_presets.py` generate the ignored `export_presets.cfg` from environment at build time (version name/code, optional perf probe args, release keystore secrets). No secrets are committed.
-- Presets: `Android Debug` (legacy free alias), `Android Free Debug`, `Android Paid Debug`, `Android Free Release`, `Android Paid Release`. Free package `eu.logophilia.operator`; paid package `eu.logophilia.operator.paid`.
+- `tools/export_presets.template.cfg` + `tools/generate_export_presets.py` generate the ignored `export_presets.cfg` at build time (version name/code, optional perf probe args, release keystore credentials from git-ignored `keystore.properties` or environment overrides). No secrets are committed.
+- Presets: `Android Debug` (legacy free alias), `Android Free Debug`, `Android Paid Debug`, `Android Free Release`, `Android Paid Release`, `Android Free AAB`, `Android Paid AAB`. Free package `eu.logophilia.operator`; paid package `eu.logophilia.operator.paid`.
 - Free exclude list physically removes `src/paid/**`, `data/packs/paid.json`, `data/levels/paid/**`; both flavors exclude tests/tools/docs/IDE/build files.
-- `tools/build_release.sh <android-free|android-paid> [debug|release] [output]` exports and runs `tools/scan_artifact.py`. `tools/ci_checks.sh` runs core/UI tests, level validation, free+paid PCK dry-run exports and both scans without Android templates; `.github/workflows/ci.yml` runs the same gate on pushes/PRs with Godot 4.8.
+- `tools/build_release.sh <android-free|android-paid> [debug|release|aab] [output]` exports and runs `tools/scan_artifact.py`. `tools/ci_checks.sh` runs core/UI tests, level validation, free+paid PCK dry-run exports and both scans without Android templates; `.github/workflows/ci.yml` runs the same gate on pushes/PRs with Godot 4.8.
 - Verified locally:
   - Free debug APK: 167 archive entries scanned, zero paid tokens; confirmed no `src/paid`, `tests/`, `tools/`, `docs/`, or `data/packs/paid.json`; only `data/packs/free.json` present.
   - Paid debug APK: paid paths/sentinels present and scan passed; both packages install side by side and launch (`package:eu.logophilia.operator`, `package:eu.logophilia.operator.paid`).
   - Free/paid dry-run PCK scans pass in `tools/ci_checks.sh`.
-  - Signed release APKs (free and paid) also built with a temporary local test keystore via the same script and passed artifact scans; no keystore or password was committed.
+  - Signed release APKs (free and paid) also built with a temporary local test keystore via the same script and passed artifact scans; no keystore or password was committed. Post-M5 (2026-12-26): real upload key configured outside the repo (Nextcloud `Documents/keystores/operator-release.keystore` + password file via git-ignored `keystore.properties`) and signed free/paid AABs built/scanned via the new `aab` build kind (D-054).
 - The paid-only module `src/paid/edition/paid_edition.gd` and port stub `src/paid/online/leaderboard_port_paid.gd` are placeholders with isolation sentinels/endpoint/ID placeholders; no leaderboard plugin or network code is wired into gameplay. Shared `src/app/leaderboard_port.gd` is a no-op stub with no endpoint/ID/command.
 
 ## 6. Leaderboard route spike (Play Games Services vs custom backend)
@@ -84,6 +84,6 @@ Desk/feasibility spike result (2026-12-25):
 ## 8. Outstanding M3 / carry-forward items
 
 - Physical-phone debug install/manual QA remains outstanding (only emulator `medium_phone_36` was exercised). The emulator is not a low/mid-range device benchmark.
-- Signed release AABs (free/paid) are not built yet (signed release APKs build and scan correctly with injected keystore env; AAB needs Gradle/AAB export configuration). A signed-AAB Play Games compatibility test is blocked by missing Play Console/OAuth/keystore credentials and is no longer on the chosen custom-backend path.
+- **Resolved 2026-12-26 (D-054):** release signing is configured outside the repo (Nextcloud `Documents/keystores/operator-release.keystore` + password file via git-ignored `keystore.properties`), Gradle AAB presets and `tools/build_release.sh <flavor> aab` are wired, and signed free/paid AABs are built and scanned. Remaining: Play Console upload/internal testing on a physical device. A signed-AAB Play Games compatibility test is no longer on the chosen custom-backend path (D-016).
 - Dense 30-vehicle procedural layout generation needs template/tuned generator work in M4; visual density calibration is ready.
 - Final scoring formula (`scoreVersion = 2`; the M3 placeholder used `scoreVersion = 1`) remains Milestone 5 implementation; local saves already store `scoreVersion` and clean/hinted bests separately.

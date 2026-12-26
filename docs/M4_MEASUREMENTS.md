@@ -58,4 +58,4 @@ Observed memory ~993 KB for 12,288 states and ~1 MB for 20k states (~0.1 KB/stat
 
 - Human playtests (fun, clarity without prose, pacing, tier tuning) and physical-phone QA remain outstanding (emulator only so far; user will test physical device after M4).
 - Call Frank UI/quips/scoring remains Milestone 5 (`Solver.next_winning_action` already exists); final scoring formula/scoreVersion=2 remains M5; double-decker content usage and 20–30-vehicle fallback packaging remain gated on M5+ measurements.
-- Signed release AABs remain a release task (M3 release APKs and scans pass).
+- Release signing/AAB packaging resolved 2026-12-26 (D-054): signed free/paid AABs build and scan with the real Nextcloud release key; Play Console testing remains.

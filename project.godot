@@ -6,7 +6,7 @@ config_version=5
 [application]
 
 config/name="Operator"
-config/description="Tour Operator — deterministic exit-corridor bus puzzle"
+config/description="Operator — deterministic exit-corridor bus puzzle"
 config/icon="res://assets/app-icon.png"
 run/main_scene="res://src/presentation/app_root.tscn"
 config/quit_on_go_back=false
