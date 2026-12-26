@@ -41,7 +41,7 @@ def main() -> None:
 
     text = TEMPLATE.read_text(encoding="utf-8")
     replacements = {
-        "@VERSION_CODE@": os.environ.get("OPERATOR_VERSION_CODE", "1"),
+        "@VERSION_CODE@": os.environ.get("OPERATOR_VERSION_CODE", "2"),
         "@VERSION_NAME@": os.environ.get("OPERATOR_VERSION_NAME", "0.0.1"),
         "@KEYSTORE_RELEASE@": keystore,
         "@KEYSTORE_RELEASE_USER@": keystore_user,

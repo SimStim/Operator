@@ -2,7 +2,8 @@
 # Build an Operator edition flavor and scan its artifact for compile-time
 # free/paid isolation. Requires a Godot 4.8 binary and Android templates for
 # Android exports; AAB builds also require the Android build template
-# (android_source.zip in the Godot export templates directory).
+# (android_source.zip in the Godot export templates directory), enable R8
+# minification, and copy the generated R8 mapping beside the AAB.
 #
 # Usage:
 #   GODOT=/path/to/godot tools/build_release.sh android-free [debug|release|aab] [output]
@@ -65,6 +66,17 @@ if [ "$BUILD_KIND" = "debug" ]; then
   "$GODOT" --headless --path . --export-debug "$PRESET" "$OUT"
 else
   "$GODOT" --headless --path . --export-release "$PRESET" "$OUT"
+fi
+
+if [ "$BUILD_KIND" = "aab" ]; then
+  MAPPING_SRC="android/build/build/outputs/mapping/standardRelease/mapping.txt"
+  if [ -s "$MAPPING_SRC" ]; then
+    MAPPING_OUT="${OUT%.aab}-mapping.txt"
+    cp "$MAPPING_SRC" "$MAPPING_OUT"
+    echo "Copied R8 mapping -> $MAPPING_OUT"
+  else
+    echo "warning: R8 mapping not found at $MAPPING_SRC" >&2
+  fi
 fi
 
 python3 tools/scan_artifact.py "$OUT" --edition "$EDITION"
