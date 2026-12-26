@@ -15,6 +15,7 @@ const Core = preload("res://src/core/core.gd")
 const Solver = preload("res://src/core/solver.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 const TouristToken = preload("res://src/presentation/tourist_token.gd")
+const AssetArt = preload("res://src/presentation/asset_art.gd")
 
 const SCENE_PATH: String = "res://src/presentation/level_screen.tscn"
 const APP_SCENE_PATH: String = "res://src/presentation/app_root.tscn"
@@ -170,6 +171,7 @@ func _initialize() -> void:
 	t.begin("ui")
 	print("Running Operator UI flow tests (Godot %s)" % Engine.get_version_info()["string"])
 	await _test_initial_and_hud()
+	await _test_graphics_assets()
 	await _test_rejected_feedback()
 	await _test_legal_dispatch_timer_and_visuals()
 	await _test_input_locks()
@@ -221,6 +223,28 @@ func _test_initial_and_hud() -> void:
 	t.check(ov._hud_vault_center().x < ov.size.x * 0.25, "Vault sits in top-left corner")
 	t.check(ov._hud_settings_center().x > ov.size.x * 0.75, "Settings sits in top-right corner")
 	_assert_visual_sync(screen, "initial")
+	await _free_screen(screen)
+
+
+func _test_graphics_assets() -> void:
+	t.check(AssetArt.FRANK_BILLBOARD != null, "imported billboard texture loads")
+	t.eq(AssetArt.FRANK_BILLBOARD.get_size(), Vector2(1152, 384), "imported billboard keeps 3:1 aspect")
+	t.check(AssetArt.VAULT_DOOR != null, "imported vault door texture loads")
+	t.eq(AssetArt.VAULT_DOOR.get_size(), Vector2(512, 512), "imported vault door is square")
+	t.check(AssetArt.FRANK_PORTRAIT != null, "imported Frank portrait texture loads")
+	t.eq(AssetArt.FRANK_PORTRAIT.get_size(), Vector2(648, 864), "imported portrait keeps 3:4 aspect")
+	t.check(AssetArt.SPLASH != null, "composed splash texture loads")
+	t.eq(str(ProjectSettings.get_setting("application/boot_splash/image", "")), "res://assets/splash.png", "boot splash uses composed mascot splash")
+	var screen = await _spawn_screen()
+	var m: Dictionary = screen.board_view.layout_metrics()
+	var queue_rect: Rect2 = m["queue_rect"]
+	var bb: Rect2 = screen.board_view.frank_billboard_rect()
+	var door: Rect2 = screen.board_view.vault_door_rect()
+	t.check(queue_rect.encloses(bb), "billboard rect stays inside queue panel")
+	t.check(queue_rect.encloses(door), "vault door rect stays inside queue panel")
+	t.check(absf(bb.size.x / bb.size.y - 3.0) < 0.01, "billboard rect matches 3:1 image aspect")
+	t.check(absf(door.size.x - door.size.y) < 0.01, "vault door rect is square")
+	t.check(not bb.intersects(door), "billboard and vault door rects do not overlap")
 	await _free_screen(screen)
 
 
@@ -705,6 +729,12 @@ func _test_save_and_settings() -> void:
 	screen2._handle_pointer(screen2.overlay_view._settings_music_center())
 	t.eq(screen2.overlay_view.settings_music, false, "music toggle off")
 	t.eq(bool(screen2.save_store.get_settings()["music"]), false, "music setting saved")
+	t.eq(screen2.overlay_view.button_at(screen2.overlay_view._settings_about_rect().get_center()), "settings_about", "level settings About hit")
+	screen2._handle_pointer(screen2.overlay_view._settings_about_rect().get_center())
+	t.eq(screen2.mode, UI.ABOUT, "level settings About page opens")
+	t.eq(screen2.overlay_view.button_at(screen2.overlay_view._about_close_rect().get_center()), "about_close", "level About Close hit")
+	screen2._handle_pointer(screen2.overlay_view._about_close_rect().get_center())
+	t.eq(screen2.mode, UI.SETTINGS, "level About closes back to Settings")
 	screen2._handle_pointer(screen2.overlay_view._settings_auto_play_center())
 	t.eq(screen2.overlay_view.settings_auto_play, false, "auto play on idle toggle off")
 	t.eq(bool(screen2.save_store.get_settings()["autoPlay"]), false, "auto play on idle setting saved")
@@ -765,6 +795,12 @@ func _test_level_select_and_progression() -> void:
 	t.eq(bool(app.save_store.get_settings().get("sound", true)), false, "level select sound toggle saved")
 	select_view._handle_pointer(select_view.settings_overlay._settings_sound_center())
 	t.eq(bool(app.save_store.get_settings().get("sound", true)), true, "level select sound toggle restored")
+	t.eq(select_view.button_at(select_view.settings_overlay._settings_about_rect().get_center()), "settings_about", "level select settings About hit")
+	select_view._handle_pointer(select_view.settings_overlay._settings_about_rect().get_center())
+	t.eq(select_view.settings_overlay.mode, UI.ABOUT, "level select About page opens")
+	t.eq(select_view.button_at(select_view.settings_overlay._about_close_rect().get_center()), "about_close", "About page Close hit")
+	select_view._handle_pointer(select_view.settings_overlay._about_close_rect().get_center())
+	t.eq(select_view.settings_overlay.mode, UI.SETTINGS, "About Close returns to Settings")
 	select_view._handle_pointer(select_view.settings_overlay._settings_close_center())
 	t.check(not select_view.settings_open, "level select settings closes")
 	# Locked card tap does nothing.
@@ -846,15 +882,50 @@ func _test_vault_flow() -> void:
 	screen._handle_pointer(cv_layout["left_center"])
 	t.eq(screen.mode, mode_before_vault, "Cancel Vault warning returns to prior mode")
 	t.check(screen.run_timer.is_running(), "Cancel Vault warning resumes timer")
+	# Top-left Vault opens the Vault screen (forfeits run, no vaulting).
 	screen._handle_pointer(vault_center)
 	screen._handle_pointer(screen.overlay_view._panel_button_layout(screen.overlay_view._confirm_vault_panel_rect())["right_center"])
 	await process_frame
-	t.check(app.current_view != null and app.active_level_id == "", "vault exits active level")
-	t.check(app.progression.is_vaulted("tutorial-01"), "vaulted flag set on Vault screen")
-	t.check(not app.progression.is_solved("tutorial-01"), "vault does not solve level")
+	t.check(app.current_view != null and app.active_level_id == "", "Vault icon exits active level")
+	t.check(app.current_view.vault_mode, "top-left Vault opens vaulted levels screen")
+	t.check(not app.progression.is_vaulted("tutorial-01"), "top-left Vault does not vault current level")
+	t.check(not app.progression.is_solved("tutorial-01"), "top-left Vault does not solve level")
+	t.eq(app.progression.vault_count(), 0, "Vault count stays 0 when browsing Vault")
+	t.eq(app.current_view.card_count(), 0, "Vault screen empty before vaulting")
+	app.current_view._handle_pointer(app.current_view._header_levels_center())
+	await process_frame
+	var select_back = app.current_view
+	t.eq(select_back.vault_mode, false, "Levels returns to main select")
+	t.eq(select_back.card_count(), 23, "abandoned level stays in main path")
+	# Vault-door image on the level page sends the current level into Vault.
+	app._open_level("tutorial-01")
+	await process_frame
+	var door_screen = app.level_screen
+	door_screen.instant_animations = true
+	var queue_rect: Rect2 = door_screen.board_view.layout_metrics()["queue_rect"]
+	var door_rect: Rect2 = door_screen.board_view.vault_door_rect()
+	var door_center: Vector2 = door_rect.get_center()
+	t.check(queue_rect.encloses(door_rect), "vault door sits in upper queue area")
+	t.check(door_screen._vault_door_at(door_center), "vault door is an interactive hit target")
+	t.check(not door_screen.board_view.frank_billboard_rect().intersects(door_rect), "vault door does not overlap Frank billboard")
+	var legal_door: Array[String] = Core.legal_actions(door_screen.level, door_screen.state)
+	await door_screen.request_dispatch(legal_door[0])
+	t.check(door_screen.run_timer.is_started(), "timer running before vault-door tap")
+	door_screen._handle_pointer(door_center)
+	t.eq(door_screen.mode, UI.CONFIRM_VAULT, "vault-door tap opens forfeit warning")
+	t.check(door_screen.run_timer.is_paused(), "vault-door warning pauses timer")
+	var door_cv_layout: Dictionary = door_screen.overlay_view._panel_button_layout(door_screen.overlay_view._confirm_vault_panel_rect())
+	door_screen._handle_pointer(door_cv_layout["left_center"])
+	t.check(door_screen.run_timer.is_running(), "cancel vault-door warning resumes timer")
+	door_screen._handle_pointer(door_center)
+	door_screen._handle_pointer(door_screen.overlay_view._panel_button_layout(door_screen.overlay_view._confirm_vault_panel_rect())["right_center"])
+	await process_frame
+	t.check(app.current_view != null and app.active_level_id == "", "vault door exits active level")
+	t.check(app.progression.is_vaulted("tutorial-01"), "vault door marks level vaulted")
+	t.check(not app.progression.is_solved("tutorial-01"), "vault door does not solve level")
 	t.eq(app.progression.vault_count(), 1, "vault count 1")
 	var vault_view = app.current_view
-	t.eq(vault_view.vault_mode, true, "Vault confirm opens vaulted levels screen")
+	t.eq(vault_view.vault_mode, true, "vault door confirm opens vaulted levels screen")
 	t.eq(vault_view.card_count(), 1, "vault screen lists vaulted level")
 	t.eq(str(vault_view.display_entry(0)["id"]), "tutorial-01", "vault card is tutorial-01")
 	t.eq(vault_view.button_at(vault_view._header_vault_center()), "vault", "Vault screen Vault top-left hit")
@@ -902,10 +973,11 @@ func _test_vault_flow() -> void:
 	t.check(fail_screen != null, "opened medium-03 for fail vault test")
 	await fail_screen.request_dispatch("v4")
 	t.eq(fail_screen.mode, UI.DOOMED_LOSS, "medium-03 losing move reaches early doom")
-	var fail_vault_center: Vector2 = fail_screen.overlay_view._hud_vault_center()
-	t.eq(fail_screen.overlay_view.button_at(fail_vault_center), "vault", "fail top-bar vault hit area")
-	fail_screen._handle_pointer(fail_vault_center)
-	t.eq(fail_screen.mode, UI.CONFIRM_VAULT, "fail Vault tap opens forfeit warning")
+	var fail_door_center: Vector2 = fail_screen.board_view.vault_door_rect().get_center()
+	t.check(fail_screen._vault_door_at(fail_door_center), "fail vault-door hit area")
+	t.eq(fail_screen.overlay_view.button_at(fail_screen.overlay_view._hud_vault_center()), "vault", "fail top-bar vault active")
+	fail_screen._handle_pointer(fail_door_center)
+	t.eq(fail_screen.mode, UI.CONFIRM_VAULT, "fail vault-door tap opens forfeit warning")
 	fail_screen._handle_pointer(fail_screen.overlay_view._panel_button_layout(fail_screen.overlay_view._confirm_vault_panel_rect())["right_center"])
 	await process_frame
 	t.check(app.active_level_id == "", "vault from fail exits active level")
@@ -921,8 +993,9 @@ func _test_vault_flow() -> void:
 	lock_screen.mode = UI.RESOLVING
 	lock_screen.overlay_view.set_mode(UI.RESOLVING)
 	t.eq(lock_screen.overlay_view.button_at(lock_screen.overlay_view._hud_vault_center()), "vault", "vault HUD active while RESOLVING")
-	lock_screen._handle_pointer(lock_screen.overlay_view._hud_vault_center())
-	t.eq(lock_screen.mode, UI.CONFIRM_VAULT, "vault during RESOLVING opens warning")
+	t.check(lock_screen._vault_door_at(lock_screen.board_view.vault_door_rect().get_center()), "vault door active while RESOLVING")
+	lock_screen._handle_pointer(lock_screen.board_view.vault_door_rect().get_center())
+	t.eq(lock_screen.mode, UI.CONFIRM_VAULT, "vault door during RESOLVING opens warning")
 	lock_screen._handle_pointer(lock_screen.overlay_view._panel_button_layout(lock_screen.overlay_view._confirm_vault_panel_rect())["right_center"])
 	await process_frame
 	await process_frame
@@ -936,8 +1009,9 @@ func _test_vault_flow() -> void:
 	auto_screen.mode = UI.AUTO_FINISHING
 	auto_screen.overlay_view.set_mode(UI.AUTO_FINISHING)
 	t.eq(auto_screen.overlay_view.button_at(auto_screen.overlay_view._hud_vault_center()), "vault", "vault HUD active while AUTO_FINISHING")
-	auto_screen._handle_pointer(auto_screen.overlay_view._hud_vault_center())
-	t.eq(auto_screen.mode, UI.CONFIRM_VAULT, "vault during AUTO_FINISHING opens warning")
+	t.check(auto_screen._vault_door_at(auto_screen.board_view.vault_door_rect().get_center()), "vault door active while AUTO_FINISHING")
+	auto_screen._handle_pointer(auto_screen.board_view.vault_door_rect().get_center())
+	t.eq(auto_screen.mode, UI.CONFIRM_VAULT, "vault door during AUTO_FINISHING opens warning")
 	auto_screen._handle_pointer(auto_screen.overlay_view._panel_button_layout(auto_screen.overlay_view._confirm_vault_panel_rect())["right_center"])
 	await process_frame
 	await process_frame

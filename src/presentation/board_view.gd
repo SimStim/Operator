@@ -7,6 +7,7 @@ const Palette = preload("res://src/themes/default_palette.gd")
 const TokenArt = preload("res://src/presentation/token_art.gd")
 const BoardLayout = preload("res://src/presentation/board_layout.gd")
 const FrankArt = preload("res://src/presentation/frank_art.gd")
+const AssetArt = preload("res://src/presentation/asset_art.gd")
 
 var level: RefCounted = null
 var waiting_visual: Array[String] = []
@@ -122,6 +123,11 @@ func frank_billboard_rect() -> Rect2:
 	return BoardLayout.queue_billboard_rect(m["queue_rect"] as Rect2)
 
 
+func vault_door_rect() -> Rect2:
+	var m: Dictionary = layout_metrics()
+	return BoardLayout.queue_vault_door_rect(m["queue_rect"] as Rect2)
+
+
 func queue_tokens_rect() -> Rect2:
 	var m: Dictionary = layout_metrics()
 	return BoardLayout.queue_tokens_rect(m["queue_rect"] as Rect2)
@@ -175,6 +181,7 @@ func _draw() -> void:
 	_draw_queues(queue_rect)
 	_draw_frank_billboard(queue_rect)
 	_draw_waiting_row(waiting_rect)
+	_draw_vault_door(queue_rect)
 	_draw_parking(parking_rect)
 	_draw_garage(garage_rect)
 
@@ -182,6 +189,19 @@ func _draw() -> void:
 func _draw_frank_billboard(queue_rect: Rect2) -> void:
 	var rect: Rect2 = BoardLayout.queue_billboard_rect(queue_rect)
 	FrankArt.draw_billboard(self, rect, billboard_text, billboard_active)
+
+
+func _draw_vault_door(queue_rect: Rect2) -> void:
+	var rect: Rect2 = BoardLayout.queue_vault_door_rect(queue_rect)
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var suction: float = clampf(vault_suction, 0.0, 1.0)
+	var eased: float = suction * suction * (3.0 - 2.0 * suction)
+	var draw_rect_box: Rect2 = rect.grow(rect.size.x * 0.045 * eased)
+	# Subtle warm glow while vaulting pulls tourists into the door.
+	if eased > 0.001:
+		draw_rect(rect.grow(6.0), Color(0.96, 0.78, 0.31, 0.22 * eased), false, 3.0)
+	AssetArt.draw_fit(self, AssetArt.VAULT_DOOR, draw_rect_box)
 
 
 func _draw_queues(queue_rect: Rect2) -> void:

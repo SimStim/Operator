@@ -227,24 +227,46 @@ static func waiting_slot_rect(waiting_rect: Rect2, waiting_slots: int, gap: floa
 	)
 
 
+static func queue_header_rects(queue_rect: Rect2) -> Dictionary:
+	## Top row of the queue panel: 3:1 Frank billboard on the left and a square
+	## interactive vault-door image on the right, both sharing one height.
+	const BILLBOARD_ASPECT: float = 3.0
+	var side_pad: float = clampf(queue_rect.size.x * 0.03, 6.0, 18.0)
+	var gap: float = clampf(queue_rect.size.x * 0.018, 5.0, 14.0)
+	var top_pad: float = clampf(queue_rect.size.y * 0.02, 4.0, 8.0)
+	var post_gap: float = clampf(queue_rect.size.y * 0.06, 10.0, 16.0)
+	var avail_w: float = max(1.0, queue_rect.size.x - 2.0 * side_pad - gap)
+	var width_based_h: float = avail_w / (BILLBOARD_ASPECT + 1.0)
+	var height_based_h: float = max(24.0, queue_rect.size.y - top_pad - post_gap - 2.0 - 90.0)
+	var door_side: float = minf(width_based_h, height_based_h)
+	var billboard_w: float = door_side * BILLBOARD_ASPECT
+	var total_w: float = billboard_w + gap + door_side
+	var x0: float = queue_rect.position.x + (queue_rect.size.x - total_w) * 0.5
+	var y0: float = queue_rect.position.y + top_pad
+	return {
+		"billboard": Rect2(x0, y0, billboard_w, door_side),
+		"vault_door": Rect2(x0 + billboard_w + gap, y0, door_side, door_side),
+	}
+
+
 static func queue_billboard_rect(queue_rect: Rect2) -> Rect2:
 	## Interactive "Better Call Frank" billboard in the upper queue area.
-	var bh: float = clampf(queue_rect.size.y * 0.24, 54.0, 86.0)
-	var bw: float = queue_rect.size.x * 0.76
-	var top_pad: float = clampf(queue_rect.size.y * 0.02, 4.0, 8.0)
-	return Rect2(
-		queue_rect.position.x + (queue_rect.size.x - bw) * 0.5,
-		queue_rect.position.y + top_pad,
-		bw,
-		bh
-	)
+	return queue_header_rects(queue_rect)["billboard"] as Rect2
+
+
+static func queue_vault_door_rect(queue_rect: Rect2) -> Rect2:
+	## Interactive vault-door image beside the billboard (triggers vaulting).
+	return queue_header_rects(queue_rect)["vault_door"] as Rect2
 
 
 static func queue_tokens_rect(queue_rect: Rect2) -> Rect2:
-	## Tourist columns occupy the area below the billboard and its sign posts.
-	var billboard: Rect2 = queue_billboard_rect(queue_rect)
+	## Tourist columns occupy the area below the billboard/vault-door row.
+	var header: Dictionary = queue_header_rects(queue_rect)
+	var billboard: Rect2 = header["billboard"]
+	var vault_door: Rect2 = header["vault_door"]
+	var bottom: float = maxf(billboard.end.y, vault_door.end.y)
 	var post_gap: float = clampf(queue_rect.size.y * 0.06, 10.0, 16.0)
-	var top: float = billboard.end.y + post_gap
+	var top: float = bottom + post_gap
 	return Rect2(queue_rect.position.x, top, queue_rect.size.x, max(1.0, queue_rect.end.y - top - 2.0))
 
 

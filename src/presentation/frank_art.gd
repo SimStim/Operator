@@ -5,6 +5,7 @@ extends RefCounted
 ## and score breakdown.
 
 const Palette = preload("res://src/themes/default_palette.gd")
+const AssetArt = preload("res://src/presentation/asset_art.gd")
 
 const BILLBOARD_BG: Color = Color("#f0cf62")
 const BILLBOARD_INK: Color = Color("#201b12")
@@ -21,58 +22,11 @@ const SHIRT: Color = Color("#eef1f4")
 const TIE: Color = Color("#b33b32")
 
 
-static func draw_billboard(canvas: CanvasItem, rect: Rect2, text: String, active: bool = true) -> void:
+static func draw_billboard(canvas: CanvasItem, rect: Rect2, _text: String = "", active: bool = true) -> void:
 	if rect.size.x < 10.0 or rect.size.y < 10.0:
 		return
-	# Two wooden posts down to the reserved gap below the board.
-	var post_w: float = max(4.0, rect.size.x * 0.018)
-	var post_len: float = rect.size.y * 0.22
-	for frac in [0.24, 0.76]:
-		var px: float = rect.position.x + rect.size.x * float(frac) - post_w * 0.5
-		canvas.draw_rect(Rect2(px, rect.end.y - 2.0, post_w, post_len), POST_COLOR, true)
-		canvas.draw_rect(Rect2(px, rect.end.y - 2.0, post_w * 0.38, post_len), POST_LIGHT, true)
-	# Board frame + shadow.
-	var shadow := Rect2(rect.position + Vector2(3.0, 4.0), rect.size)
-	canvas.draw_style_box(_box(Color(0, 0, 0, 0.28), Color.TRANSPARENT, 6, 0), shadow)
-	canvas.draw_style_box(_box(FRAME_DARK, Color("#16120c"), 6, 3), rect)
-	var inner: Rect2 = rect.grow(-4.0)
-	canvas.draw_style_box(_box(BILLBOARD_BG, Color("#7a5a1e"), 4, 1), inner)
-	# Red corner ribbon/stripes for the roadside-attorney billboard feel.
-	canvas.draw_rect(Rect2(inner.position.x, inner.position.y, max(4.0, inner.size.x * 0.018), inner.size.y), BILLBOARD_RED, true)
-	canvas.draw_rect(Rect2(inner.position.x, inner.end.y - max(2.5, inner.size.y * 0.055), inner.size.x, max(2.5, inner.size.y * 0.055)), BILLBOARD_RED, true)
-	if not active:
-		canvas.draw_style_box(_box(Color(0, 0, 0, 0.35), Color.TRANSPARENT, 4, 0), inner)
-
-	# Main text: localized "Better Call Frank" (the only non-quip in-game prose).
-	var font: Font = ThemeDB.fallback_font
-	var bunny_w: float = inner.size.x * 0.23
-	var text_x: float = inner.position.x + inner.size.x * 0.055
-	var text_w: float = inner.size.x * 0.66
-	if font != null and text != "":
-		var font_size: int = int(clampf(inner.size.y * 0.40, 12.0, 30.0))
-		var fit_size: int = font_size
-		while fit_size > 8:
-			var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fit_size).x
-			if width <= text_w:
-				break
-			fit_size -= 1
-		var text_y: float = inner.position.y + inner.size.y * 0.49
-		canvas.draw_string(font, Vector2(text_x + 1.5, text_y + 1.5), text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fit_size, Color(1, 1, 1, 0.55))
-		canvas.draw_string(font, Vector2(text_x, text_y), text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fit_size, BILLBOARD_INK)
-	# Small icon-only cost cue: star + "-10%" under the headline.
-	var badge_y: float = inner.end.y - max(7.0, inner.size.y * 0.105)
-	var star_r: float = max(3.5, inner.size.y * 0.070)
-	var star_c := Vector2(text_x + star_r, badge_y)
-	_draw_star(canvas, star_c, star_r, BILLBOARD_INK)
-	if font != null:
-		var badge_font: int = int(clampf(inner.size.y * 0.18, 9.0, 14.0))
-		canvas.draw_string(font, Vector2(star_c.x + star_r * 1.5, badge_y + float(badge_font) * 0.33), "-10%",
-			HORIZONTAL_ALIGNMENT_LEFT, -1, badge_font, BILLBOARD_INK)
-	# Original bunny lawyer on the right side of the billboard.
-	var bunny_rect := Rect2(inner.end.x - bunny_w - inner.size.x * 0.025, inner.position.y + inner.size.y * 0.06, bunny_w * 0.88, inner.size.y * 0.84)
-	draw_bunny_billboard(canvas, bunny_rect)
+	var tint := Color(1, 1, 1, 1) if active else Color(1, 1, 1, 0.55)
+	AssetArt.draw_fit(canvas, AssetArt.FRANK_BILLBOARD, rect, tint)
 
 
 static func draw_bunny_billboard(canvas: CanvasItem, rect: Rect2) -> void:

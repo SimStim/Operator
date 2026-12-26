@@ -7,9 +7,15 @@ config_version=5
 
 config/name="Operator"
 config/description="Tour Operator — deterministic exit-corridor bus puzzle"
+config/icon="res://assets/app-icon.png"
 run/main_scene="res://src/presentation/app_root.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.8", "GL Compatibility")
+boot_splash/bg_color=Color(0.0784314, 0.101961, 0.12549, 1)
+boot_splash/image="res://assets/splash.png"
+boot_splash/fullsize=true
+boot_splash/use_filter=true
+boot_splash/minimum_display_time=700
 
 [display]
 

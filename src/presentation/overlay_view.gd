@@ -4,6 +4,7 @@ extends Control
 
 const Palette = preload("res://src/themes/default_palette.gd")
 const FrankArt = preload("res://src/presentation/frank_art.gd")
+const AssetArt = preload("res://src/presentation/asset_art.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 
 const VAULT_WARNING_TEXT: String = "Entering the Vault will forfeit the current level."
@@ -16,6 +17,7 @@ var settings_sound: bool = true
 var settings_music: bool = true
 var settings_auto_play: bool = true
 var vault_available: bool = true
+var vault_target_rect: Rect2 = Rect2()
 var modal_hud_enabled: bool = true
 var next_available: bool = false
 var demo_mode: bool = false
@@ -215,14 +217,49 @@ func _settings_auto_play_center() -> Vector2:
 
 func _settings_close_center() -> Vector2:
 	var panel: Rect2 = _settings_panel_rect()
-	return Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.80)
+	return Vector2(panel.position.x + panel.size.x * 0.70, panel.position.y + panel.size.y * 0.80)
+
+
+func _settings_about_center() -> Vector2:
+	var panel: Rect2 = _settings_panel_rect()
+	return Vector2(panel.position.x + panel.size.x * 0.30, panel.position.y + panel.size.y * 0.80)
 
 
 func _settings_close_rect() -> Rect2:
 	var panel: Rect2 = _settings_panel_rect()
 	var c: Vector2 = _settings_close_center()
-	var half_w: float = clampf(panel.size.x * 0.20, 70.0, 150.0)
+	var half_w: float = clampf(panel.size.x * 0.17, 60.0, 130.0)
 	var half_h: float = clampf(min(panel.size.x, panel.size.y) * 0.10, 22.0, 34.0)
+	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
+
+
+func _settings_about_rect() -> Rect2:
+	var panel: Rect2 = _settings_panel_rect()
+	var c: Vector2 = _settings_about_center()
+	var half_w: float = clampf(panel.size.x * 0.17, 60.0, 130.0)
+	var half_h: float = clampf(min(panel.size.x, panel.size.y) * 0.10, 22.0, 34.0)
+	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
+
+
+func _about_panel_rect() -> Rect2:
+	var m: Dictionary = _metrics()
+	var w: float = float(m["w"])
+	var h: float = float(m["h"])
+	var panel_w: float = w * 0.80
+	var panel_h: float = h * 0.66
+	return Rect2((w - panel_w) * 0.5, (h - panel_h) * 0.5, panel_w, panel_h)
+
+
+func _about_close_center() -> Vector2:
+	var panel: Rect2 = _about_panel_rect()
+	return Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.88)
+
+
+func _about_close_rect() -> Rect2:
+	var panel: Rect2 = _about_panel_rect()
+	var c: Vector2 = _about_close_center()
+	var half_w: float = clampf(panel.size.x * 0.20, 70.0, 150.0)
+	var half_h: float = clampf(min(panel.size.x, panel.size.y) * 0.075, 20.0, 32.0)
 	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
 
 
@@ -361,8 +398,13 @@ func button_at(pos: Vector2) -> String:
 				return "settings_music"
 			if _hud_button_rect(_settings_auto_play_center(), toggle_r).has_point(pos):
 				return "settings_auto_play"
+			if _settings_about_rect().has_point(pos):
+				return "settings_about"
 			if _settings_close_rect().has_point(pos):
 				return "settings_close"
+		UI.ABOUT:
+			if _about_close_rect().has_point(pos):
+				return "about_close"
 	return ""
 
 
@@ -395,6 +437,8 @@ func _draw() -> void:
 			_draw_settings()
 			if modal_hud_enabled:
 				_draw_hud(true)
+		UI.ABOUT:
+			_draw_about()
 		UI.VAULTING:
 			_draw_vaulting()
 
@@ -447,7 +491,8 @@ func _draw_confirm_vault() -> void:
 	var panel: Rect2 = _confirm_vault_panel_rect()
 	_draw_box(panel, Palette.PANEL, Palette.WHITE, 18, 3)
 	var icon_center := Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.24)
-	_draw_vault_icon(icon_center, min(panel.size.y * 0.11, panel.size.x * 0.06), Palette.WHITE, 0.0)
+	var icon_side: float = min(panel.size.y * 0.18, panel.size.x * 0.14)
+	AssetArt.draw_fit(self, AssetArt.VAULT_DOOR, Rect2(icon_center - Vector2(icon_side, icon_side) * 0.5, Vector2(icon_side, icon_side)))
 	var font: Font = ThemeDB.fallback_font
 	if font != null:
 		var font_size: int = int(clampf(panel.size.x * 0.045, 16.0, 28.0))
@@ -599,16 +644,19 @@ func _draw_frank_quip() -> void:
 
 
 func _draw_vaulting() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.28), true)
+	# Suction rings converge on the on-board vault-door image (drawn by
+	# BoardView and used as the suction target); no overlay vault icon.
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.14), true)
 	var c: Vector2 = _vault_door_center()
 	var r: float = _vault_door_radius()
-	# Suction rings pulling toward the opening door.
+	if vault_target_rect.size.x > 0.0 and vault_target_rect.size.y > 0.0:
+		c = vault_target_rect.get_center()
+		r = min(vault_target_rect.size.x, vault_target_rect.size.y) * 0.5
 	for ring in range(3):
 		var phase: float = fposmod(vault_progress * 1.6 + float(ring) / 3.0, 1.0)
-		var rr: float = r * (1.15 + phase * 1.25)
-		var alpha: float = (1.0 - phase) * 0.45
+		var rr: float = r * (1.12 + phase * 0.72)
+		var alpha: float = (1.0 - phase) * 0.50
 		draw_arc(c, rr, 0.0, TAU, 36, Color(Palette.WHITE, alpha), 2.5, true)
-	_draw_vault_icon(c, r, Palette.WHITE, vault_progress)
 
 
 func _draw_vault_button(center: Vector2, radius: float, alpha: float, _available: bool) -> void:
@@ -651,7 +699,25 @@ func _draw_settings() -> void:
 	_draw_centered_panel_text("Music", Rect2(panel.position.x + panel.size.x * 0.32, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, 22)
 	_draw_centered_panel_text("Auto Play", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, 20)
 	_draw_centered_panel_text("on Idle", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y + 21.0, 15)
+	_draw_text_button(_settings_about_rect(), "About")
 	_draw_text_button(_settings_close_rect(), "Close")
+
+
+func _draw_about() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.60), true)
+	var panel: Rect2 = _about_panel_rect()
+	_draw_box(panel, Palette.PANEL, Palette.WHITE, 20, 3)
+	var image_area := Rect2(
+		panel.position.x + panel.size.x * 0.18,
+		panel.position.y + panel.size.y * 0.055,
+		panel.size.x * 0.64,
+		panel.size.y * 0.58
+	)
+	AssetArt.draw_fit(self, AssetArt.FRANK_PORTRAIT, image_area)
+	var title_area := Rect2(panel.position.x, panel.position.y, panel.size.x, panel.size.y)
+	_draw_centered_panel_text("Operator", title_area, panel.position.y + panel.size.y * 0.72, 34)
+	_draw_centered_panel_text("Tour Operator", title_area, panel.position.y + panel.size.y * 0.775, 18)
+	_draw_text_button(_about_close_rect(), "Close")
 
 
 func _draw_toggle_button(center: Vector2, radius: float, icon_name: String, active: bool) -> void:

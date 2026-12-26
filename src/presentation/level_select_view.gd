@@ -105,7 +105,23 @@ func _close_settings() -> void:
 	_reset_idle()
 	if settings_overlay != null:
 		settings_overlay.visible = false
+		settings_overlay.set_mode(UI.SETTINGS)
 	queue_redraw()
+
+
+func _show_about_overlay() -> void:
+	if settings_overlay == null:
+		return
+	settings_overlay.set_mode(UI.ABOUT)
+	settings_overlay.queue_redraw()
+
+
+func _show_settings_overlay() -> void:
+	if settings_overlay == null:
+		return
+	_sync_settings_overlay()
+	settings_overlay.visible = true
+	settings_overlay.queue_redraw()
 
 
 func _toggle_setting(key: String) -> void:
@@ -285,7 +301,10 @@ func _notification(what: int) -> void:
 				return
 			_android_back_guard_until_ms = now_ms + 180
 		if settings_open:
-			_close_settings()
+			if settings_overlay != null and settings_overlay.mode == UI.ABOUT:
+				_show_settings_overlay()
+			else:
+				_close_settings()
 		elif vault_mode:
 			back_requested.emit()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
@@ -351,7 +370,10 @@ func _input(event: InputEvent) -> void:
 		var key: InputEventKey = event
 		if key.pressed and not key.echo and (key.keycode == KEY_ESCAPE or key.is_action_pressed("ui_cancel")):
 			if settings_open:
-				_close_settings()
+				if settings_overlay != null and settings_overlay.mode == UI.ABOUT:
+					_show_settings_overlay()
+				else:
+					_close_settings()
 			elif vault_mode:
 				back_requested.emit()
 			if is_inside_tree() and get_viewport() != null:
@@ -369,6 +391,10 @@ func _handle_pointer(pos: Vector2) -> void:
 				_toggle_setting("music")
 			"settings_auto_play":
 				_toggle_setting("autoPlay")
+			"settings_about":
+				_show_about_overlay()
+			"about_close":
+				_show_settings_overlay()
 			"settings_close":
 				_close_settings()
 		return

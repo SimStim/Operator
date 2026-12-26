@@ -121,6 +121,7 @@ var _preconfirm_mode: String = ""
 var _confirm_timer_was_running: bool = false
 var _prevault_mode: String = ""
 var _vault_timer_was_running: bool = false
+var _vault_confirm_action: String = "vault_open"
 var _app_paused: bool = false
 var _paused_by_background: bool = false
 var _android_back_guard_until_ms: int = 0
@@ -261,14 +262,14 @@ func _notification(what: int) -> void:
 		_on_back_pressed()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		_app_paused = true
-		if not _paused_by_background and mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT and mode != UI.SETTINGS and mode != UI.VAULTING and run_timer != null and run_timer.is_running():
+		if not _paused_by_background and mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT and mode != UI.SETTINGS and mode != UI.ABOUT and mode != UI.VAULTING and run_timer != null and run_timer.is_running():
 			run_timer.pause()
 			_paused_by_background = true
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_app_paused = false
 		if _paused_by_background:
 			_paused_by_background = false
-			if mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT and mode != UI.SETTINGS and mode != UI.VAULTING and run_timer != null and run_timer.is_paused():
+			if mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT and mode != UI.SETTINGS and mode != UI.ABOUT and mode != UI.VAULTING and run_timer != null and run_timer.is_paused():
 				run_timer.resume()
 
 
@@ -309,10 +310,13 @@ func _handle_pointer(pos: Vector2) -> void:
 			_on_overlay_button(demo_button)
 		return
 	match mode:
-		UI.CONFIRM_FORFEIT, UI.CONFIRM_VAULT, UI.MENU, UI.WON, UI.DEADLOCK_LOSS, UI.DOOMED_LOSS, UI.SETTINGS:
+		UI.CONFIRM_FORFEIT, UI.CONFIRM_VAULT, UI.MENU, UI.WON, UI.DEADLOCK_LOSS, UI.DOOMED_LOSS, UI.SETTINGS, UI.ABOUT:
 			var button: String = overlay_view.button_at(pos)
 			if button != "":
 				_on_overlay_button(button)
+				return
+			if (mode == UI.WON or mode == UI.DEADLOCK_LOSS or mode == UI.DOOMED_LOSS) and _vault_door_at(pos):
+				_on_overlay_button("vault_door")
 		UI.RESOLVING:
 			# Top-bar menu buttons always remain active; bus taps apply
 			# immediately against the latest logical state (no queue wait).
@@ -323,6 +327,9 @@ func _handle_pointer(pos: Vector2) -> void:
 			if not _feedback_busy and _frank_billboard_at(pos):
 				request_hint()
 				return
+			if _vault_door_at(pos):
+				_on_overlay_button("vault_door")
+				return
 			var queued_tapped: String = _vehicle_at(pos)
 			if queued_tapped != "":
 				request_dispatch(queued_tapped)
@@ -331,6 +338,9 @@ func _handle_pointer(pos: Vector2) -> void:
 			var auto_hud: String = overlay_view.button_at(pos)
 			if auto_hud != "":
 				_on_overlay_button(auto_hud)
+				return
+			if _vault_door_at(pos):
+				_on_overlay_button("vault_door")
 			return
 		UI.VAULTING:
 			return
@@ -342,6 +352,9 @@ func _handle_pointer(pos: Vector2) -> void:
 			if not _feedback_busy and _frank_billboard_at(pos):
 				request_hint()
 				return
+			if _vault_door_at(pos):
+				_on_overlay_button("vault_door")
+				return
 			var tapped: String = _vehicle_at(pos)
 			if tapped != "":
 				request_dispatch(tapped)
@@ -351,6 +364,12 @@ func _frank_billboard_at(pos: Vector2) -> bool:
 	if board_view == null or demo_mode:
 		return false
 	return board_view.frank_billboard_rect().grow(6.0).has_point(pos)
+
+
+func _vault_door_at(pos: Vector2) -> bool:
+	if board_view == null or demo_mode:
+		return false
+	return board_view.vault_door_rect().grow(4.0).has_point(pos)
 
 
 func _vehicle_at(pos: Vector2) -> String:
@@ -385,6 +404,10 @@ func _on_overlay_button(button: String) -> void:
 				_toggle_setting("music")
 			"settings_auto_play":
 				_toggle_setting("autoPlay")
+			"settings_about":
+				_open_about()
+			"about_close":
+				_close_about()
 			"settings_close":
 				_close_settings()
 			"vault":
@@ -418,6 +441,10 @@ func _on_overlay_button(button: String) -> void:
 			_toggle_setting("music")
 		"settings_auto_play":
 			_toggle_setting("autoPlay")
+		"settings_about":
+			_open_about()
+		"about_close":
+			_close_about()
 		"settings_close":
 			_close_settings()
 		"vault":
@@ -425,12 +452,14 @@ func _on_overlay_button(button: String) -> void:
 				_cancel_vault_confirm()
 			elif mode == UI.CONFIRM_FORFEIT:
 				_cancel_confirm(false)
-				_open_vault_confirm()
+				_open_vault_confirm("vault_open")
 			elif mode == UI.SETTINGS:
 				_close_settings(false)
-				_open_vault_confirm()
+				_open_vault_confirm("vault_open")
 			else:
-				_open_vault_confirm()
+				_open_vault_confirm("vault_open")
+		"vault_door":
+			_open_vault_confirm("vault_door")
 		"next":
 			_request_next_level()
 
@@ -462,6 +491,9 @@ func _handle_levels_button() -> void:
 
 
 func _on_back_pressed() -> void:
+	if mode == UI.ABOUT:
+		_close_about()
+		return
 	if mode == UI.SETTINGS:
 		_close_settings()
 		return
@@ -510,6 +542,7 @@ func _confirm_forfeit() -> void:
 	_preconfirm_mode = ""
 	_prevault_mode = ""
 	_vault_timer_was_running = false
+	_vault_confirm_action = "vault_open"
 	_pre_settings_mode = ""
 	_settings_timer_was_running = false
 	final_elapsed_ms = 0
@@ -526,7 +559,7 @@ func _confirm_forfeit() -> void:
 	level_select_requested.emit()
 
 
-func _open_vault_confirm() -> void:
+func _open_vault_confirm(action: String = "vault_open") -> void:
 	if demo_mode:
 		return
 	if mode != UI.READY and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING \
@@ -534,6 +567,7 @@ func _open_vault_confirm() -> void:
 		return
 	if level == null or state == null:
 		return
+	_vault_confirm_action = action
 	_prevault_mode = mode
 	_vault_timer_was_running = run_timer.is_running()
 	if _vault_timer_was_running:
@@ -551,6 +585,7 @@ func _cancel_vault_confirm(allow_auto: bool = true) -> void:
 		run_timer.resume()
 	_vault_timer_was_running = false
 	_prevault_mode = ""
+	_vault_confirm_action = "vault_open"
 	_resume_animations()
 	overlay_view.set_mode(mode)
 	_refresh_overlay_result()
@@ -561,19 +596,21 @@ func _cancel_vault_confirm(allow_auto: bool = true) -> void:
 func _confirm_vault() -> void:
 	if mode != UI.CONFIRM_VAULT:
 		return
+	var action: String = _vault_confirm_action
 	mode = _prevault_mode if _prevault_mode != "" else UI.READY
 	_prevault_mode = ""
 	_vault_timer_was_running = false
-	if not vault_available:
-		_exit_solved_level_to_vault_screen()
+	_vault_confirm_action = "vault_open"
+	if action == "vault_door" and vault_available:
+		_request_vault()
 		return
-	_request_vault()
+	# Top-left Vault opens the vaulted-levels screen; it forfeits an active
+	# run without adding the current level to the Vault (that is the vault-door
+	# image's action). Solved levels also land here.
+	_exit_run_to_vault_screen()
 
 
-func _exit_solved_level_to_vault_screen() -> void:
-	## A solved level cannot be vaulted (progression rule), but the top-left
-	## Vault control stays actionable: confirming the forfeit warning leaves
-	## the replay and opens the Vault screen.
+func _exit_run_to_vault_screen() -> void:
 	_abort_runtime_animations()
 	mode = UI.MENU
 	run_timer.stop()
@@ -614,6 +651,20 @@ func _open_settings() -> void:
 			bool(s.get("music", true)),
 			bool(s.get("autoPlay", true))
 		)
+	overlay_view.set_mode(mode)
+
+
+func _open_about() -> void:
+	if mode != UI.SETTINGS:
+		return
+	mode = UI.ABOUT
+	overlay_view.set_mode(mode)
+
+
+func _close_about() -> void:
+	if mode != UI.ABOUT:
+		return
+	mode = UI.SETTINGS
 	overlay_view.set_mode(mode)
 
 
@@ -679,7 +730,7 @@ func _restart_level() -> void:
 	if mode != UI.READY and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING \
 			and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS \
 			and mode != UI.MENU and mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT \
-			and mode != UI.SETTINGS:
+			and mode != UI.SETTINGS and mode != UI.ABOUT:
 		return
 	_abort_runtime_animations()
 	run_timer.reset()
@@ -702,12 +753,17 @@ func _restart_level() -> void:
 	_confirm_timer_was_running = false
 	_prevault_mode = ""
 	_vault_timer_was_running = false
+	_vault_confirm_action = "vault_open"
 	_pre_settings_mode = ""
 	_settings_timer_was_running = false
 	_paused_by_background = false
 	board_view.parking_shake_offset = Vector2.ZERO
 	board_view.parking_warning = 0.0
 	board_view.highlight_slot = -1
+	board_view.vault_suction = 0.0
+	board_view.vault_target = Vector2.ZERO
+	overlay_view.vault_target_rect = Rect2()
+	overlay_view.vault_progress = 0.0
 	_clear_hint_visuals(true)
 	mode = UI.READY
 	var initial = Core.initial_state(level)
@@ -1584,8 +1640,11 @@ func _request_vault() -> void:
 	mode = UI.VAULTING
 	overlay_view.set_mode(mode)
 	overlay_view.vault_progress = 0.0
-	board_view.vault_target = overlay_view._vault_door_center()
+	var door_rect: Rect2 = board_view.vault_door_rect()
+	overlay_view.vault_target_rect = door_rect
+	board_view.vault_target = door_rect.get_center()
 	board_view.vault_suction = 0.0
+	overlay_view.queue_redraw()
 	board_view.queue_redraw()
 	if not instant_animations:
 		var tscale: float = max(0.05, animation_speed_scale)
@@ -1607,8 +1666,10 @@ func _finish_vault() -> void:
 	var did_vault: bool = bool(level_record.get("vaulted", false))
 	run_timer.stop()
 	overlay_view.vault_progress = 0.0
+	overlay_view.vault_target_rect = Rect2()
 	board_view.vault_suction = 0.0
 	board_view.vault_target = Vector2.ZERO
+	overlay_view.queue_redraw()
 	board_view.queue_redraw()
 	_clear_dispatch_queue()
 	_feedback_busy = false
