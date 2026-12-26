@@ -10,6 +10,10 @@ GODOT="${GODOT:-godot}"
 python3 tools/generate_export_presets.py
 mkdir -p build
 
+# Fresh checkouts have no gitignored .godot/imported cache; import textures/fonts
+# before loading scripts that preload them (e.g. AssetArt).
+"$GODOT" --headless --path . --import
+
 "$GODOT" --headless --path . --script res://tests/run_tests.gd
 "$GODOT" --headless --path . --script res://tests/run_ui_tests.gd
 "$GODOT" --headless --path . --script res://tools/validate_levels.gd
