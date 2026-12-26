@@ -196,59 +196,79 @@ static func _dispatch_core(level: LevelDef, state: GameState, vehicle_index: int
 			"bay": bay,
 		})
 
-	# Boarding cascade: fixed point, re-scanning from scratch each step.
+	# Parallel-friendly boarding cycle: each cycle sweeps every waiting slot
+	# (a slot may board at most one tourist per cycle and is refilled immediately
+	# from the feed), then removes full buses and frees their platforms. Repeat
+	# until no waiting tourist can board any present bus. Bus choice stays
+	# deterministic: fewest remaining seats, tie -> oldest parked (parked order).
+	var cycle: int = 0
 	while true:
-		var best_pos: int = -1
-		var best_remaining: int = 0
-		var best_slot: int = -1
-		for pos in range(parked.size()):
-			var p = parked[pos]
-			var vdef = level.vehicles[p.vehicle_index]
-			var remaining: int = vdef.capacity - p.onboard
-			if remaining <= 0:
+		cycle += 1
+		var boarded_any: bool = false
+		for slot in range(waiting.size()):
+			var slot_color: String = waiting[slot]
+			if slot_color == "":
 				continue
-			var slot: int = _find_leftmost_waiting_colour(waiting, vdef.color)
-			if slot < 0:
+			var best_pos: int = -1
+			var best_remaining: int = 0
+			for pos in range(parked.size()):
+				var p = parked[pos]
+				var vdef = level.vehicles[p.vehicle_index]
+				if vdef.color != slot_color:
+					continue
+				var remaining: int = vdef.capacity - p.onboard
+				if remaining <= 0:
+					continue
+				if best_pos == -1 or remaining < best_remaining:
+					best_pos = pos
+					best_remaining = remaining
+			if best_pos == -1:
 				continue
-			if best_pos == -1 or remaining < best_remaining:
-				best_pos = pos
-				best_remaining = remaining
-				best_slot = slot
-		if best_pos == -1:
-			break
-		var chosen = parked[best_pos]
-		var chosen_def = level.vehicles[chosen.vehicle_index]
-		var chosen_slot: int = best_slot
-		waiting[chosen_slot] = ""
-		chosen.onboard += 1
-		if collect_events:
-			events.append({
-				"type": "tourist_boarded",
-				"vehicle_id": chosen_def.id,
-				"color": chosen_def.color,
-				"slot": chosen_slot,
-				"onboard": chosen.onboard,
-				"capacity": chosen_def.capacity,
-			})
-		if feed_cursor < level.feed_stream.size():
-			var refill_color: String = level.feed_stream[feed_cursor]
-			feed_cursor += 1
-			waiting[chosen_slot] = refill_color
+			var chosen = parked[best_pos]
+			var chosen_def = level.vehicles[chosen.vehicle_index]
+			waiting[slot] = ""
+			chosen.onboard += 1
+			boarded_any = true
 			if collect_events:
 				events.append({
-					"type": "slot_refilled",
-					"slot": chosen_slot,
-					"color": refill_color,
-				})
-		if chosen.onboard >= chosen_def.capacity:
-			if collect_events:
-				events.append({
-					"type": "vehicle_departed",
+					"type": "tourist_boarded",
 					"vehicle_id": chosen_def.id,
-					"vehicle_index": chosen.vehicle_index,
-					"bay": chosen.bay,
+					"color": chosen_def.color,
+					"slot": slot,
+					"onboard": chosen.onboard,
+					"capacity": chosen_def.capacity,
+					"cycle": cycle,
 				})
-			parked.remove_at(best_pos)
+			if feed_cursor < level.feed_stream.size():
+				var refill_color: String = level.feed_stream[feed_cursor]
+				feed_cursor += 1
+				waiting[slot] = refill_color
+				if collect_events:
+					events.append({
+						"type": "slot_refilled",
+						"slot": slot,
+						"color": refill_color,
+						"cycle": cycle,
+					})
+		# End of waiting-slot sweep: full buses leave, freeing their bays.
+		var pos2: int = 0
+		while pos2 < parked.size():
+			var pchk = parked[pos2]
+			var pchk_def = level.vehicles[pchk.vehicle_index]
+			if pchk.onboard >= pchk_def.capacity:
+				if collect_events:
+					events.append({
+						"type": "vehicle_departed",
+						"vehicle_id": pchk_def.id,
+						"vehicle_index": pchk.vehicle_index,
+						"bay": pchk.bay,
+						"cycle": cycle,
+					})
+				parked.remove_at(pos2)
+			else:
+				pos2 += 1
+		if not boarded_any:
+			break
 
 	var next_state := GameState.new(
 		waiting,
@@ -259,13 +279,6 @@ static func _dispatch_core(level: LevelDef, state: GameState, vehicle_index: int
 		state.action_count + 1
 	)
 	return {"ok": true, "reason": "", "state": next_state, "events": events}
-
-
-static func _find_leftmost_waiting_colour(waiting: Array[String], color: String) -> int:
-	for i in range(waiting.size()):
-		if waiting[i] == color and color != "":
-			return i
-	return -1
 
 
 static func dispatch_fast(level: LevelDef, state: GameState, vehicle_index: int) -> GameState:

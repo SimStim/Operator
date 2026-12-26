@@ -1,6 +1,6 @@
 # Operator — Game Rules v2
 
-**Status:** frozen (`rulesVersion = 2`). Revision 2026-12-25 changes the garage geometry from cardinal grid corridors to oriented footprints at arbitrary angles 0–359° with a single forward exit corridor per bus; the garage is a separate camera-viewport location from the tourist waiting/parking area. Boarding priority, feed, outcomes, auto-finish, loss handling, Vault/Frank meta features and scoring contract are unchanged from rules v1. Both prototype levels were re-solved and re-verified for v2 (they were later removed from shipping in M4 finalization); schemaVersion is 2. Milestone 3 (2026-12-25) froze the format/capacity table/content bands without changing gameplay rules; Milestone 4 (2026-12-25) added the campaign pipeline, level select/progression and Vault UI/save flow; Milestone 5 (2026-12-25) implemented final `scoreVersion = 2` scoring, the interactive “Better Call Frank” queue billboard + bunny-Frank quips/highlight and presentation-only visual changes (top-down directional bus art without chevrons/unblocked markers, CRT garage feed, single-row 45° angled bus terminal, procedural audio, demo mode). No gameplay rules changed and no rulesVersion bump was required; existing levels were not modified (five new easy levels were added for 23 verified levels).
+**Status:** frozen (`rulesVersion = 2`). Revision 2026-12-25 changes the garage geometry from cardinal grid corridors to oriented footprints at arbitrary angles 0–359° with a single forward exit corridor per bus; the garage is a separate camera-viewport location from the tourist waiting/parking area. Boarding priority, feed, outcomes, auto-finish, loss handling, Vault/Frank meta features and scoring contract are unchanged from rules v1. Both prototype levels were re-solved and re-verified for v2 (they were later removed from shipping in M4 finalization); schemaVersion is 2. Milestone 3 (2026-12-25) froze the format/capacity table/content bands without changing gameplay rules; Milestone 4 (2026-12-25) added the campaign pipeline, level select/progression and Vault UI/save flow; Milestone 5 (2026-12-25) implemented final `scoreVersion = 2` scoring, the interactive “Better Call Frank” queue billboard + bunny-Frank quips/highlight and presentation-only visual changes (top-down directional bus art without chevrons/unblocked markers, CRT garage feed, single-row 45° angled bus terminal, procedural audio, demo mode). Post-M5 workflow overhaul (2026-12-25): boarding is resolved as parallel-friendly waiting-slot sweep cycles (see §4) and all presentation triggers are non-blocking/concurrent; fundamental colour/seat/outcome rules, priority tie-break, Vault/Frank/scoring rules and `rulesVersion = 2` are unchanged, and all level solver proofs/metrics were regenerated for the new transition order. Existing levels were not edited in gameplay fields (five easy levels were added for 23 verified levels).
 
 These rules are the single source of truth for the game, the solver, the level validator and the level generator. Any change to a rule after implementation starts requires a new `rulesVersion` and a full re-solve and re-verification of every level. The implementation must not contain a second, informal copy of these rules.
 
@@ -93,7 +93,7 @@ The player may dispatch a garage vehicle if and only if:
 A legal dispatch does the following:
 
 1. The vehicle leaves the garage along its clear forward corridor, driving straight ahead at its facing angle out of the garage camera viewport. The garage is a separate location/viewport from the tourist waiting and parking area; there is no fixed exit gate or target spot in the garage. The route after leaving the camera view is not shown; the vehicle reappears in orderly fashion in the parking area (presentation uses a fixed side, e.g. entering from the right, then parking neatly).
-2. It occupies any free bay; bays are interchangeable. Visually a free bay is selected deterministically (for example, leftmost free bay).
+2. It occupies any free bay; bays are interchangeable. Visually a free bay is selected deterministically; presentation prefers the core-assigned bay if it is vacant right now, otherwise it prefers any visually vacant platform bay over waiting for an occupied bay to be vacated. If no bay is currently vacant, the approaching bus waits without a locked bay; whenever any platform becomes vacant, waiting approaches are re-evaluated FIFO and the first bus in line is assigned that newly vacant slot.
 3. It becomes the newest parked vehicle and starts with zero tourists onboard.
 4. The boarding cascade (section 4) runs to completion.
 5. The next state/outcome (section 6) is evaluated.
@@ -108,21 +108,20 @@ There is no separate core "load", "unload", recall or undo action. The optional 
 
 ## 4. Boarding cascade
 
-All boarding is automatic. After the dispatched vehicle has been added to parking as the newest parked vehicle, repeat the following loop until no parked vehicle can board:
+All boarding is automatic. After the dispatched vehicle has been added to parking as the newest parked vehicle, repeat the following parallel-friendly sweep cycles until a cycle boards nobody:
 
-1. **Build the eligible set:** all parked vehicles that
-   - have at least one free seat (`onboard < capacity`), and
-   - have at least one tourist of their colour in the waiting row.
-2. If the eligible set is empty, stop the cascade.
-3. **Choose exactly one vehicle:** pick the eligible vehicle with the **fewest remaining seats** (`capacity - onboard`).
-   - If several eligible vehicles have the same number of remaining seats, pick the **oldest parked** vehicle (the one dispatched earliest).
-   - Dispatch order is total, so this choice is always unique.
-4. **Board one tourist:** remove one waiting tourist of the chosen vehicle's colour from the waiting row and increment the vehicle's `onboard` count by one. If multiple matching tourists wait, the visually leftmost matching slot is used; this affects animation only.
-5. **Refill immediately:** if the feed stream has a next tourist, place it into the slot just vacated. Otherwise the slot stays empty.
-6. **Departure check:** if the vehicle is now full (`onboard == capacity`), it departs immediately and permanently, its parking bay becomes free, and it is removed from the parked set. Its arrival order is removed with it.
-7. Return to step 1 and re-evaluate the eligible set from scratch.
+1. **Sweep the waiting slots left-to-right:** for each slot whose tourist colour matches a parked vehicle with at least one free seat (`onboard < capacity`):
+   - pick that vehicle deterministically: **fewest remaining seats** (`capacity - onboard`), tie → **oldest parked** (earliest dispatch order);
+   - remove that one waiting tourist, increment the vehicle's `onboard` count by one;
+   - **refill immediately:** if the feed stream has a next tourist, place it into the just-vacated slot; otherwise the slot stays empty.
+   A slot boards at most one tourist per cycle; a tourist refilled into a slot can board on a later cycle. Slots in the same cycle are independent and may board concurrently in presentation.
+2. **After the waiting-slot sweep, depart full buses:** every parked vehicle with `onboard == capacity` departs immediately and permanently, its parking bay becomes free, and it is removed from the parked set (with its arrival order). Full buses are processed in oldest-first parked order.
+3. **Platform handoff:** any dispatched vehicle waiting to enter the terminal may now occupy a newly vacant bay. In runtime play the next player dispatch is still a separate action evaluated after the current cascade completes; presentation may overlap its garage exit/arrival with the remaining animations non-blockingly.
+4. If the sweep boarded at least one tourist, start another cycle; otherwise stop the cascade.
 
-The newly dispatched vehicle has no special batch shortcut. It participates in the same rule as every other parked vehicle. A vehicle that is not full when the cascade ends stays parked indefinitely until later refills allow it to board again.
+The newly dispatched vehicle has no special batch shortcut. It participates in the same sweep as every other parked vehicle. A vehicle that is not full when the cascade ends stays parked indefinitely until later refills allow it to board again.
+
+This is a deterministic synchronous state transition in the core (same rules, priorities and outcomes for every action); presentation triggers boarding/refill/departure/arrival animations non-blockingly and in parallel from the ordered events (each cycle event carries its cycle index). **Arrival trigger:** a dispatched bus's garage exit/lane approach/park runs first; the boarding-evaluation followup triggers (tourist/refill tokens, full-bus departure) are held until that bus has actually parked at its platform. A bus whose target platform is still occupied waits unassigned; any visually vacant bay is preferred immediately, and when no bay is vacant the first waiting approach is assigned whichever platform slot becomes vacant next (bay assignment is interchangeable/presentation metadata, synced into the parked record). Arrivals/boardings from multiple rapid taps are applied in dispatch/logical order. **Lane traffic:** the terminal drive lane carries one bus at a time; approaching buses queue FIFO and have priority over departures, and a full bus's reverse-out begins only when the lane is free of other departures and approaching buses (after its boarding token flight duration so it does not park and leave before boarding is shown).
 
 ### 4.1 Consequences
 
@@ -133,7 +132,7 @@ The newly dispatched vehicle has no special batch shortcut. It participates in t
 - Waiting a long time does not make a parked vehicle leave. Only filling every seat makes it leave.
 - Parking a second vehicle of a colour while an earlier one still waits is legal; the priority rule handles it deterministically.
 - Empty waiting slots can exist only after the feed stream is exhausted.
-- The cascade is strictly sequential. The player cannot dispatch another vehicle while it is resolving or animating.
+- The cascade is logically resolved in one deterministic core step per dispatch; presentation replays its triggers non-blockingly in parallel. The player may tap another garage vehicle while previous animations/feedback are still running: the tap is evaluated immediately against the latest logical state (post-M5 workflow).
 
 ### 4.2 Example: priority and cascade
 
@@ -141,14 +140,13 @@ Suppose parked vehicle A (blue, 4 seats, 3 onboard, 1 remaining seat) and parked
 
 Suppose a red vehicle arrives, boards a red tourist, and the refill is blue. A waiting blue vehicle with a free seat then becomes eligible and boards that blue tourist during the same cascade. If it fills, it departs and frees its bay immediately; the cascade continues.
 
-### 4.3 Sequential resolution and animation
+### 4.3 Resolution and non-blocking animation
 
-The rules engine resolves the entire dispatch in one deterministic step and produces an ordered event list. Presentation then replays those events as short animations.
+The rules engine resolves the entire dispatch in one deterministic step and produces an ordered event list (boarding/refill/departure events carry a cycle index). Presentation triggers all effects non-blockingly and concurrently.
 
-- The rules engine resolves each dispatch completely before the next dispatch can begin; game state transitions never interleave with a cascade. Presentation may play a departing bus's drive-off animation concurrently with subsequent boarding events; lane traffic (arrivals/departures) waits for the road to clear, without changing logical event order.
+- The rules engine resolves each dispatch completely before the next dispatch can begin; game state transitions never interleave with a cascade. Presentation runs slot token flights, refills, garage exits, lane arrivals, parking and departures concurrently without waiting for one another; only motion of the same bus is chained (exit → arrival/park → later departure), and the shared terminal drive lane is serialized (one bus in the lane at a time; approaching buses have priority over departures).
 - Animation duration and frame rate never influence the game state.
-- **Tap queueing (M5 behavior):** the presentation layer accepts bus taps at any active time, including during cascades and blocked/full feedback animations. Queued taps are kept FIFO (duplicate taps for the same vehicle while already queued are ignored) and dispatched **one by one** after the current action/cascade animation finishes. A queued tap is evaluated against the state after the preceding action, so blocked/full outcomes are still decided by the core in sequence. If the queued tap is a legal dispatch, its bus **starts driving out of the garage immediately** (overlapped with the current cascade, like auto-play consumption exits), and its terminal arrival is played one-by-one only when its queue turn comes; blocked/full outcomes wait in the queue for their feedback. Queued actions never mutate state mid-cascade. The queue is cleared on any terminal outcome (win/loss/auto-finish), Restart, Vault, forfeit or leaving the level. Top-bar menu buttons (Back, Settings, Vault, Restart) remain tappable at all active times including RESOLVING/AUTO_FINISHING: Back/Settings open their modals and pause animations/timer; Restart immediately aborts animations/queue and rebuilds the initial state; Vault aborts the in-progress action/animations, stops the timer and runs the vault abandonment flow. This is an input/presentation behavior; rulesVersion remains 2 because logical dispatch/cascade semantics are unchanged.
-- Blocked-tap and parking-full feedback animations (section 4.4) are presentation-only and never create core events or alter `GameState`.
+- **Non-blocking parallel triggers (post-M5 workflow):** the presentation layer accepts bus taps at any active time, including while previous cascades, token flights, arrivals or departures are still animating and during blocked/full feedback. Each accepted tap is evaluated **immediately** against the latest logical `GameState` (no FIFO wait): legal dispatch updates the state at once, and its visual triggers (garage exit, lane arrival, park, tourist/refill token flights, departure) start non-blocking. **Boarding evaluation waits for platform arrival:** the dispatched bus exits the garage and parks first (waiting unassigned before the lane if no platform is vacant, then taking the first bay that frees); only then do that action's boarding/refill/departure followup triggers fire (in dispatch order). No trigger awaits another trigger's tween; same-bus motion (garage exit → lane → park → later departure) is serialized only per vehicle, while different buses, slots and tourist flights run concurrently; the shared drive lane itself is serialized one bus at a time with approaching buses taking priority over waiting departures. Cascades are still logically resolved completely in one deterministic core step before the next dispatch; queued/preview state is no longer required. On any terminal outcome (win/loss/auto-finish) the logical outcome and timer stop immediately, active visual triggers finish concurrently, and only then the result/fail overlay appears. Top-bar menu buttons (Back, Settings, Vault, Restart) remain tappable at all active times including RESOLVING/AUTO_FINISHING: Back/Settings open their modals and pause animations/timer; Restart immediately aborts animations/jobs and rebuilds the initial state; Vault aborts the in-progress action/animations, stops the timer and runs the vault abandonment flow. This is an input/presentation behavior; fundamentals and `rulesVersion` remain unchanged.
 
 ### 4.4 Blocked-tap and rejection feedback
 
@@ -156,7 +154,7 @@ When the player taps a vehicle that cannot be dispatched, the presentation layer
 
 - **Blocked vehicle:** the tapped vehicle moves forward along its facing angle until it reaches contact with the nearest blocking vehicle in its forward corridor (the blocker stays still during the approach), then at contact the blocker shakes/vibrates while the tapped vehicle backs off to its garage spot. The contact/nearest blocker is read from the core; the bump animation is presentation-only. **M5 presentation decision:** every vehicle's forward direction is communicated by its top-down vehicle art — a large dark front windshield/cab glass, front mirrors/headlights/destination board at the front, and a darker rear engine deck with louvres/exhaust/tail lights at the back — rather than a chevron. There are **no persistent blocked/unblocked markers or outlines**; players discover blocking by experimentation/bumper-car taps. Core still computes unblocked legality exactly. (Call Frank's temporary pulsing hint highlight is a separate on-demand hint, not a state marker.)
 - **Parking full:** a different short cue shows that parking is the problem (for example the vehicle nudges toward the full parking area while the terminal/platforms shake). It must be distinguishable from the blocked-vehicle bump.
-- Input is ignored for the short duration of the feedback animation; the feedback never triggers a cascade, changes state, or affects the timer.
+- Feedback is non-blocking presentation-only: it never triggers a cascade, changes state, or affects the timer, and other legal bus taps can still be accepted while it plays. Repeated blocked taps while feedback is already active do not change state.
 
 ---
 
@@ -298,7 +296,7 @@ At the end of a cascade, no parked vehicle is eligible to board. If parking is f
 The scoring algorithm is finalized as follows and implemented in Milestone 5 (`src/app/scoring.gd`; rulesVersion is independent; the current scoring version is `scoreVersion = 2`, superseding the M3 placeholder `scoreVersion = 1`):
 
 - **Base score:** derived from the level's pre-calculated exact solver state graph:
-  - `ratio = losingStates / max(1, winningStates)` (from the stored exact solver metrics)
+  - `ratio = losingStates / max(1, winningStates)` (from the stored exact solver metrics; post-M5 workflow proofs/metrics were regenerated for the waiting-slot sweep transition order without changing this formula)
   - `baseScore = 1000 + round(1000 * ratio)`, rounded to the nearest integer (halves up).
   - Base score is fixed per level version and depends only on the offline proof, never on runtime search.
 - **Time adjustment (bounded deduction):**

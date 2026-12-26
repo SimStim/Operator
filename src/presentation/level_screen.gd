@@ -42,13 +42,15 @@ var last_feedback_kind: String = ""
 var demo_mode: bool = false
 var demo_loop: bool = true
 var _demo_internal_call: bool = false
-var _dispatch_queue: Array = []  # queued {vehicle_id, previous_state, result, pre_exit, cue_played}
+const PASS_WAVE_SECONDS: float = 0.16
+const BOARDING_FLIGHT_SECONDS: float = 0.24
+const REFILL_FLIGHT_SECONDS: float = 0.16
+
+var _dispatch_queue: Array = []  # kept empty; actions apply immediately (non-blocking workflow)
 var _dispatch_processing: bool = false
 var _preview_state: RefCounted = null
 var _preview_terminal: bool = false
-var _pre_exit_vehicles: Dictionary = {}  # vid -> true while visually exiting garage ahead of queued turn
-var _pre_exit_tweens: Dictionary = {}  # vid -> Tween
-var _departing_vehicles: Dictionary = {}  # vid -> true while a full bus's departure animation is pending/playing
+var _departing_vehicles: Dictionary = {}  # vid -> true while a full bus's departure animation is active
 var _departure_tweens: Dictionary = {}  # vid -> Tween
 var _departures_in_flight: int = 0
 var _arrivals_in_flight: int = 0
@@ -57,6 +59,16 @@ var _active_tweens: Array[Tween] = []
 var _paused_tweens: Array[Tween] = []
 var _animations_paused: bool = false
 var _animation_generation: int = 0
+var _visual_jobs: int = 0
+var _pending_terminal_outcome: int = -1
+var _vehicle_jobs: Dictionary = {}  # vid -> Array[Dictionary{job, gen}]
+var _vehicle_job_active: Dictionary = {}  # vid -> true while worker coroutine runs
+var _approach_wait_queue: Array = []  # approaching vids waiting to be assigned a vacant bay (FIFO)
+var _preferred_bays: Dictionary = {}  # vid -> core bay preference while waiting for assignment
+var _followup_order: Array = []  # pending {events, ready} in dispatch/logical order
+var _lane_owner_vid: String = ""  # single bus currently using the terminal drive lane
+var _lane_arrival_queue: Array = []  # approaching buses waiting for lane access (priority)
+var _lane_departure_queue: Array = []  # departing buses waiting for lane access
 
 var save_store_override: RefCounted = null
 var save_store: RefCounted = null
@@ -77,6 +89,7 @@ var perf_probe_enabled: bool = false
 var _perf_frames: int = 0
 var _perf_delta_sum: float = 0.0
 var _perf_delta_max: float = 0.0
+var auto_resolution_count: int = 0
 
 var level: RefCounted = null
 var state: RefCounted = null
@@ -213,6 +226,7 @@ func _load_level() -> void:
 	hint_vehicle_id = ""
 	current_run_assisted = false
 	score_breakdown = {}
+	auto_resolution_count = 0
 	run_timer.reset()
 	var initial = Core.initial_state(level)
 	_apply_state_to_view(initial)
@@ -269,10 +283,14 @@ func _handle_pointer(pos: Vector2) -> void:
 			if button != "":
 				_on_overlay_button(button)
 		UI.RESOLVING:
-			# Top-bar menu buttons always remain active; other taps queue buses.
+			# Top-bar menu buttons always remain active; bus taps apply
+			# immediately against the latest logical state (no queue wait).
 			var resolving_hud: String = overlay_view.button_at(pos)
 			if resolving_hud != "":
 				_on_overlay_button(resolving_hud)
+				return
+			if not _feedback_busy and _frank_billboard_at(pos):
+				request_hint()
 				return
 			var queued_tapped: String = _vehicle_at(pos)
 			if queued_tapped != "":
@@ -473,6 +491,7 @@ func _restart_level() -> void:
 	hint_calls = 0
 	hint_vehicle_id = ""
 	current_run_assisted = false
+	auto_resolution_count = 0
 	_refresh_level_record()
 	_feedback_busy = false
 	last_feedback_kind = ""
@@ -543,6 +562,16 @@ func _abort_runtime_animations() -> void:
 			tw.kill()
 	_active_tweens.clear()
 	_cleanup_transient_tokens()
+	_visual_jobs = 0
+	_pending_terminal_outcome = -1
+	_vehicle_jobs.clear()
+	_vehicle_job_active.clear()
+	_approach_wait_queue.clear()
+	_preferred_bays.clear()
+	_followup_order.clear()
+	_lane_owner_vid = ""
+	_lane_arrival_queue.clear()
+	_lane_departure_queue.clear()
 	_clear_dispatch_queue()
 	_feedback_busy = false
 
@@ -552,7 +581,6 @@ func _clear_dispatch_queue() -> void:
 	_dispatch_processing = false
 	_preview_state = null
 	_preview_terminal = false
-	_cancel_all_pre_exits()
 	_cancel_all_departures()
 
 
@@ -566,112 +594,483 @@ func _cancel_all_departures() -> void:
 	_departing_vehicles.clear()
 	_departures_in_flight = 0
 	_arrivals_in_flight = 0
+	_lane_owner_vid = ""
+	_lane_arrival_queue.clear()
+	_lane_departure_queue.clear()
+	_approach_wait_queue.clear()
+	_preferred_bays.clear()
 
 
-func _wait_until_road_clear_for_arrival() -> void:
-	while is_inside_tree() and (
-		_animations_paused or _departures_in_flight > 0 or _arrivals_in_flight > 0 or not _departing_vehicles.is_empty()
-	):
+func _spawn_visual_job(job: Callable) -> void:
+	var gen: int = _animation_generation
+	_visual_jobs += 1
+	_await_visual_job(job, gen)
+
+
+func _await_visual_job(job: Callable, gen: int) -> void:
+	await job.call()
+	if gen != _animation_generation:
+		return
+	_finish_visual_job_count(gen)
+
+
+func _finish_visual_job_count(gen: int) -> void:
+	if gen != _animation_generation:
+		return
+	_visual_jobs = max(0, _visual_jobs - 1)
+	if _visual_jobs == 0:
+		_on_visual_jobs_settled()
+
+
+func _on_visual_jobs_settled() -> void:
+	if _pending_terminal_outcome != -1:
+		var outcome: int = _pending_terminal_outcome
+		_pending_terminal_outcome = -1
+		_finish_run(outcome)
+		return
+	if mode == UI.RESOLVING:
+		mode = UI.READY
+		overlay_view.set_mode(mode)
+		_refresh_overlay_result()
+		sequence_finished.emit()
+	_maybe_start_auto_resolution()
+
+
+func _is_steady_idle() -> bool:
+	if level == null or state == null:
+		return false
+	if _visual_jobs != 0 or _feedback_busy:
+		return false
+	if _lane_owner_vid != "" or not _lane_arrival_queue.is_empty() \
+			or not _lane_departure_queue.is_empty() or not _approach_wait_queue.is_empty():
+		return false
+	return true
+
+
+func _maybe_start_auto_resolution() -> void:
+	## Auto-resolution is only triggered in a steady idle state, after all
+	## arrival-triggered boarding cycles/animations have settled. While buses
+	## are still approaching or the player keeps tapping, it must not start.
+	if mode != UI.READY:
+		return
+	if _pending_terminal_outcome != -1 or run_outcome != GameState.OUTCOME_ONGOING:
+		return
+	if state == null or state.outcome != GameState.OUTCOME_ONGOING:
+		return
+	if not _is_steady_idle():
+		return
+	if not Core.can_auto_finish(level, state):
+		return
+	_start_auto_resolution()
+
+
+func _start_auto_resolution() -> void:
+	auto_resolution_count += 1
+	run_timer.stop()
+	mode = UI.AUTO_FINISHING
+	overlay_view.set_mode(mode)
+	var trigger_state: RefCounted = state
+	var auto_res: RefCounted = Core.auto_finish(level, trigger_state)
+	if auto_res.ok:
+		state = auto_res.state_after
+		_preview_state = state
+		_preview_terminal = true
+		_play_events_parallel(auto_res.events)
+		_pending_terminal_outcome = GameState.OUTCOME_WIN
+	else:
+		_pending_terminal_outcome = GameState.OUTCOME_DEADLOCK_LOSS
+	state_changed.emit()
+	if _visual_jobs == 0:
+		var pending: int = _pending_terminal_outcome
+		_pending_terminal_outcome = -1
+		_finish_run(pending)
+
+
+func _queue_vehicle_job(vid: String, job: Callable) -> void:
+	## Per-vehicle motion jobs (garage exit -> lane -> parking, then departure)
+	## run sequentially for the same bus but fully concurrently across buses.
+	var gen: int = _animation_generation
+	_visual_jobs += 1
+	if not _vehicle_jobs.has(vid):
+		_vehicle_jobs[vid] = []
+	(_vehicle_jobs[vid] as Array).append({"job": job, "gen": gen})
+	if not bool(_vehicle_job_active.get(vid, false)):
+		_vehicle_job_active[vid] = true
+		_run_vehicle_worker(vid, gen)
+
+
+func _run_vehicle_worker(vid: String, gen: int) -> void:
+	while is_inside_tree() and gen == _animation_generation:
+		var q: Array = _vehicle_jobs.get(vid, [])
+		if q.is_empty():
+			break
+		var entry: Dictionary = q.pop_front()
+		await (entry["job"] as Callable).call()
+		if gen != _animation_generation:
+			return
+		_visual_jobs = max(0, _visual_jobs - 1)
+		if _visual_jobs == 0:
+			_on_visual_jobs_settled()
+	if gen != _animation_generation:
+		return
+	_vehicle_job_active.erase(vid)
+	_vehicle_jobs.erase(vid)
+
+
+func _vehicle_has_pending_job(vid: String) -> bool:
+	return bool(_vehicle_job_active.get(vid, false)) or _vehicle_jobs.has(vid)
+
+
+func _cycle_delay(cycle: int) -> float:
+	if cycle <= 1:
+		return 0.0
+	return float(cycle - 1) * PASS_WAVE_SECONDS
+
+
+func _mark_followup_ready(entry: Dictionary) -> void:
+	entry["ready"] = true
+	_drain_ready_followups()
+
+
+func _drain_ready_followups() -> void:
+	## Followups fire in dispatch/logical order so concurrent arrivals cannot
+	## apply waiting-row/feed-cursor updates out of order.
+	while not _followup_order.is_empty():
+		var head: Dictionary = _followup_order[0]
+		if not bool(head.get("ready", false)):
+			break
+		_followup_order.pop_front()
+		_trigger_followup_events(head.get("events", []))
+
+
+func _visual_bay_vacant(bay: int, except_vid: String) -> bool:
+	## Presentation-only check for a platform bay that is not visibly occupied
+	## or reserved by another bus approaching it right now.
+	for other_vid in _visual_vehicle_state.keys():
+		if str(other_vid) == except_vid:
+			continue
+		var vs: Dictionary = _visual_vehicle_state[other_vid]
+		var loc: String = str(vs.get("location", ""))
+		if int(vs.get("bay", -1)) == bay and (loc == "parking" or loc == "transit"):
+			return false
+	return true
+
+
+func _choose_visual_bay(core_bay: int, vid: String) -> int:
+	## Bays are interchangeable in the rules. Prefer the core-assigned bay if
+	## it is visually vacant; otherwise use any currently vacant platform bay
+	## instead of waiting for an occupied bay to be vacated. Returns -1 when no
+	## bay is vacant right now (bus waits for dynamic assignment on a vacancy).
+	if _visual_bay_vacant(core_bay, vid):
+		return core_bay
+	for b in range(level.parking_bays):
+		if _visual_bay_vacant(b, vid):
+			return b
+	return -1
+
+
+func _assign_waiting_approaches() -> void:
+	## Re-evaluate buses waiting for a platform: whenever any bay becomes vacant,
+	## the first bus in the approach line gets that vacant slot (FIFO), so a bus
+	## never stays stuck waiting for one specific bay to vacate.
+	var i: int = 0
+	while i < _approach_wait_queue.size():
+		var vid: String = str(_approach_wait_queue[i])
+		var vs: Dictionary = _visual_vehicle_state.get(vid, {})
+		if str(vs.get("location", "")) != "transit" or int(vs.get("bay", -1)) >= 0:
+			_approach_wait_queue.remove_at(i)
+			_preferred_bays.erase(vid)
+			continue
+		var picked: int = -1
+		var pref: int = int(_preferred_bays.get(vid, -1))
+		if pref >= 0 and _visual_bay_vacant(pref, vid):
+			picked = pref
+		else:
+			for b in range(level.parking_bays):
+				if _visual_bay_vacant(b, vid):
+					picked = b
+					break
+		if picked < 0:
+			break
+		_approach_wait_queue.remove_at(i)
+		_preferred_bays.erase(vid)
+		_visual_vehicle_state[vid] = {"location": "transit", "bay": picked, "onboard": 0}
+		var idx: int = level.vehicle_index(vid)
+		if idx >= 0:
+			_reassign_state_parked_bay(idx, picked)
+
+
+func _wait_for_bay_assignment(vid: String, gen: int) -> bool:
+	while is_inside_tree() and gen == _animation_generation:
+		if _animations_paused:
+			await get_tree().process_frame
+			continue
+		var vs: Dictionary = _visual_vehicle_state.get(vid, {})
+		if str(vs.get("location", "")) == "transit" and int(vs.get("bay", -1)) >= 0:
+			return true
+		if not _approach_wait_queue.has(vid):
+			_approach_wait_queue.append(vid)
+		_assign_waiting_approaches()
+		var vs2: Dictionary = _visual_vehicle_state.get(vid, {})
+		if str(vs2.get("location", "")) == "transit" and int(vs2.get("bay", -1)) >= 0:
+			return true
 		await get_tree().process_frame
+	return false
 
 
-func _start_vehicle_departure(ev: Dictionary, speed: float) -> void:
-	## Kick off a full bus's reverse-out/drive-left animation without blocking
-	## boarding into other buses. Lane movement is serialized: this bus waits
-	## until prior road traffic (including earlier departing buses) has cleared
-	## the viewport, and arriving buses wait until this one has left.
+func _has_ready_approach_waiting() -> bool:
+	## True while any approaching bus already has a bay assignment and is still
+	## travelling toward / parking at the terminal. Departures yield to it.
+	for vid in _visual_vehicle_state.keys():
+		var vs: Dictionary = _visual_vehicle_state[vid]
+		if str(vs.get("location", "")) == "transit" and int(vs.get("bay", -1)) >= 0:
+			return true
+	return false
+
+
+func _reassign_state_parked_bay(vehicle_index: int, new_bay: int) -> void:
+	## `bay` is presentation/determinism metadata (not part of the solver key);
+	## keep the logical parked record aligned with the visually chosen bay so
+	## later dispatches see the same bay as occupied.
+	var target_state: RefCounted = state
+	if target_state != null:
+		for p in target_state.parked:
+			if p.vehicle_index == vehicle_index:
+				p.bay = new_bay
+				break
+	if _preview_state != null and _preview_state != target_state:
+		for p2 in _preview_state.parked:
+			if p2.vehicle_index == vehicle_index:
+				p2.bay = new_bay
+				break
+
+
+func _trigger_vehicle_dispatched(ev: Dictionary, followup_events: Array) -> void:
+	## Non-blocking dispatch trigger: garage exit + right-lane approach + park
+	## run as one per-vehicle motion job. The followup boarding/departure events
+	## are NOT fired until this bus has actually parked at its platform.
+	var vid: String = str(ev.get("vehicle_id", ""))
+	var core_bay: int = int(ev.get("bay", 0))
+	var idx: int = level.vehicle_index(vid)
+	var bay: int = _choose_visual_bay(core_bay, vid)
+	if bay >= 0 and bay != core_bay and idx >= 0:
+		_reassign_state_parked_bay(idx, bay)
+	var vv: Control = _vehicle_views.get(vid)
+	var entry: Dictionary = {"events": followup_events, "ready": false}
+	_followup_order.append(entry)
+	_visual_vehicle_state[vid] = {"location": "transit", "bay": bay, "onboard": 0}
+	if vv == null or idx < 0:
+		if bay < 0:
+			bay = core_bay
+			_visual_vehicle_state[vid] = {"location": "transit", "bay": bay, "onboard": 0}
+		_visual_vehicle_state[vid] = {"location": "parking", "bay": bay, "onboard": 0}
+		_mark_followup_ready(entry)
+		return
+	if instant_animations:
+		if bay < 0:
+			bay = core_bay
+			if idx >= 0:
+				_reassign_state_parked_bay(idx, bay)
+			if _approach_wait_queue.has(vid):
+				_approach_wait_queue.erase(vid)
+			_preferred_bays.erase(vid)
+		_visual_vehicle_state[vid] = {"location": "parking", "bay": bay, "onboard": 0}
+		_place_vehicle_in_parking(vv, bay, Vector2i(level.vehicles[idx].length, level.vehicles[idx].width))
+		_mark_followup_ready(entry)
+		return
+	if bay < 0:
+		_preferred_bays[vid] = core_bay
+		_approach_wait_queue.append(vid)
+	vv.set_hint_highlight(false)
+	_queue_vehicle_job(vid, Callable(self, "_run_vehicle_dispatch_job").bind(vid, idx, entry))
+
+
+func _wait_for_lane_arrival(vid: String, gen: int) -> bool:
+	## Single shared drive lane: approaching buses queue FIFO and take priority
+	## over waiting departures.
+	while is_inside_tree() and gen == _animation_generation:
+		if _animations_paused:
+			await get_tree().process_frame
+			continue
+		if _lane_owner_vid == "" and not _lane_arrival_queue.is_empty() and str(_lane_arrival_queue[0]) == vid:
+			_lane_arrival_queue.pop_front()
+			_lane_owner_vid = vid
+			return true
+		await get_tree().process_frame
+	return false
+
+
+func _wait_for_lane_departure(vid: String, gen: int) -> bool:
+	## Departures wait until no bus is leaving or approaching; an approaching
+	## bus always gets the lane first because it may continue an ongoing cascade.
+	if not _lane_departure_queue.has(vid):
+		_lane_departure_queue.append(vid)
+	while is_inside_tree() and gen == _animation_generation:
+		if _animations_paused:
+			await get_tree().process_frame
+			continue
+		if _lane_owner_vid == "" and str(_lane_departure_queue[0]) == vid \
+				and _lane_arrival_queue.is_empty() and not _has_ready_approach_waiting():
+			_lane_departure_queue.pop_front()
+			_lane_owner_vid = vid
+			return true
+		await get_tree().process_frame
+	return false
+
+
+func _release_lane(vid: String) -> void:
+	if _lane_owner_vid == vid:
+		_lane_owner_vid = ""
+
+
+func _run_vehicle_dispatch_job(vid: String, idx: int, followup_entry: Dictionary) -> void:
+	var gen: int = _animation_generation
+	var vv: Control = _vehicle_views.get(vid)
+	if vv == null or not is_inside_tree():
+		return
+	var footprint := Vector2i(level.vehicles[idx].length, level.vehicles[idx].width)
+	if vv.get_parent() == _garage_layer:
+		# Drive straight out of the clipped CRT camera viewport along the clear corridor.
+		var angle_deg: int = int(level.vehicles[idx].pose_angle)
+		var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
+		var exit_distance: float = _garage_exit_travel_distance(vv, vec)
+		var out_pos: Vector2 = vv.position + vec * exit_distance
+		var exit_tween: Tween = _make_tween()
+		exit_tween.tween_property(vv, "position", out_pos, _garage_exit_duration(vv, vec, max(0.05, animation_speed_scale))).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		await exit_tween.finished
+		if gen != _animation_generation:
+			return
+		vv.visible = false
+		await _wait(0.04)
+		if gen != _animation_generation:
+			return
+	# Wait until this approaching bus has been assigned a currently vacant bay
+	# (either at dispatch time or when any platform slot becomes vacant).
+	if not await _wait_for_bay_assignment(vid, gen):
+		return
+	var bay: int = int((_visual_vehicle_state.get(vid, {}) as Dictionary).get("bay", -1))
+	if bay < 0:
+		return
+	var vis: Dictionary = board_view.parking_vehicle_visual(bay, footprint)
+	if vis.is_empty():
+		_visual_vehicle_state[vid] = {"location": "parking", "bay": bay, "onboard": 0}
+		_mark_followup_ready(followup_entry)
+		return
+	var target_center: Vector2 = vis["center"]
+	var target_size: Vector2 = vis["size"]
+	var target_rot: float = deg_to_rad(float(vis["angle"]))
+	var lane_y: float = board_view.parking_lane_center_y()
+	var entry_rot: float = deg_to_rad(180.0)
+	_move_vehicle_to_layer(vv, _parking_layer)
+	vv.size = target_size
+	vv.pivot_offset = target_size * 0.5
+	vv.rotation = entry_rot
+	vv.set_hint_highlight(false)
+	var start_center := Vector2(board_view.size.x + target_size.x * 0.75 + 20.0, lane_y)
+	var approach_dx: float = max(18.0, target_size.x * 0.18)
+	var approach_center := Vector2(target_center.x + (lane_y - target_center.y) + approach_dx, lane_y)
+	vv.position = start_center - target_size * 0.5
+	vv.modulate = Color.WHITE
+	vv.scale = Vector2.ONE
+	vv.visible = true
+	vv.queue_redraw()
+	_lane_arrival_queue.append(vid)
+	if not await _wait_for_lane_arrival(vid, gen):
+		return
+	_arrivals_in_flight += 1
+	var tscale: float = max(0.05, animation_speed_scale)
+	var lane_dist: float = max(1.0, start_center.distance_to(approach_center))
+	var lane_time: float = clampf(lane_dist / 520.0, 0.18, 0.72) / tscale
+	var lane_tween: Tween = _make_tween()
+	lane_tween.tween_property(vv, "position", approach_center - target_size * 0.5, lane_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await lane_tween.finished
+	if gen != _animation_generation:
+		return
+	var park_time: float = 0.26 / tscale
+	var park_tween: Tween = _make_tween()
+	park_tween.set_parallel(true)
+	park_tween.tween_property(vv, "position", target_center - target_size * 0.5, park_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	park_tween.tween_property(vv, "rotation", target_rot, park_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await park_tween.finished
+	if gen != _animation_generation:
+		return
+	vv.position = target_center - target_size * 0.5
+	vv.rotation = target_rot
+	_arrivals_in_flight = max(0, _arrivals_in_flight - 1)
+	_release_lane(vid)
+	_visual_vehicle_state[vid] = {"location": "parking", "bay": bay, "onboard": 0}
+	vv.queue_redraw()
+	# Arrival at the platform is the new state that triggers boarding evaluation.
+	_mark_followup_ready(followup_entry)
+
+
+func _trigger_vehicle_departed(ev: Dictionary, cycle: int) -> void:
 	var vid: String = str(ev.get("vehicle_id", ""))
 	var vv: Control = _vehicle_views.get(vid)
-	_visual_vehicle_state[vid] = {"location": "departed", "bay": -1, "onboard": 0}
 	board_view.highlight_slot = -1
 	if vv == null:
+		_visual_vehicle_state[vid] = {"location": "departed", "bay": -1, "onboard": 0}
+		_assign_waiting_approaches()
 		return
 	vv.set_hint_highlight(false)
 	if instant_animations:
+		_visual_vehicle_state[vid] = {"location": "departed", "bay": -1, "onboard": 0}
+		_assign_waiting_approaches()
 		vv.visible = false
 		vv.modulate = Color.WHITE
 		vv.scale = Vector2.ONE
 		vv.queue_redraw()
 		return
-	_departing_vehicles[vid] = true
-	_run_departure_animation(vid, speed, _departure_generation)
+	# Keep the bus parked visually (bay occupied) until its departure animation
+	# actually begins; boarding token flights finish first.
+	_queue_vehicle_job(vid, Callable(self, "_run_vehicle_departure_job").bind(vid, cycle))
 
 
-func _run_departure_animation(vid: String, speed: float, generation: int) -> void:
+func _run_vehicle_departure_job(vid: String, cycle: int) -> void:
+	var gen: int = _animation_generation
+	await _wait(_cycle_delay(cycle) + BOARDING_FLIGHT_SECONDS)
+	if gen != _animation_generation or not is_inside_tree():
+		return
 	var vv: Control = _vehicle_views.get(vid)
 	if vv == null:
-		_departing_vehicles.erase(vid)
 		return
-	while is_inside_tree() and generation == _departure_generation \
-			and (_animations_paused or _departures_in_flight > 0 or _arrivals_in_flight > 0):
-		await get_tree().process_frame
-	if not is_inside_tree() or generation != _departure_generation:
-		if generation == _departure_generation:
-			_departing_vehicles.erase(vid)
+	if not await _wait_for_lane_departure(vid, gen):
 		return
+	_visual_vehicle_state[vid] = {"location": "departed", "bay": -1, "onboard": 0}
+	# The platform slot is now vacant: re-evaluate waiting approaching buses and
+	# assign the first in line to this newly freed bay.
+	_assign_waiting_approaches()
+	_departing_vehicles[vid] = true
 	_departures_in_flight += 1
 	var center: Vector2 = vv.position + vv.pivot_offset
 	var lane_y: float = board_view.parking_lane_center_y()
 	var back_dir := Vector2(cos(deg_to_rad(45.0)), sin(deg_to_rad(45.0)))
 	var reverse_dist: float = max(0.0, (lane_y - center.y) / max(0.001, back_dir.y))
 	var lane_center: Vector2 = center + back_dir * reverse_dist
-	var rev_time: float = clampf(reverse_dist / 420.0, 0.18, 0.55) / speed
-	var turn_time: float = 0.20 / speed
+	var tscale: float = max(0.05, animation_speed_scale)
+	var rev_time: float = clampf(reverse_dist / 420.0, 0.16, 0.5) / tscale
+	var turn_time: float = 0.18 / tscale
 	var out_center := Vector2(-vv.size.x * 0.85 - 40.0, lane_center.y)
 	var drive_dist: float = max(1.0, lane_center.distance_to(out_center))
-	var drive_time: float = max(0.25, drive_dist / 520.0) / speed
+	var drive_time: float = max(0.22, drive_dist / 520.0) / tscale
 	var tw: Tween = _make_tween()
 	tw.tween_property(vv, "position", lane_center - vv.size * 0.5, rev_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(vv, "rotation", deg_to_rad(180.0), turn_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(vv, "position", out_center - vv.size * 0.5, drive_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_departure_tweens[vid] = tw
-	tw.finished.connect(_on_departure_finished.bind(vid, tw, generation))
-
-
-func _on_departure_finished(vid: String, tw: Tween, generation: int) -> void:
-	if generation != _departure_generation:
+	await tw.finished
+	if gen != _animation_generation:
 		return
 	if _departure_tweens.get(vid) == tw:
 		_departure_tweens.erase(vid)
 	_departing_vehicles.erase(vid)
 	_departures_in_flight = max(0, _departures_in_flight - 1)
-	var vv: Control = _vehicle_views.get(vid)
-	if vv != null:
-		vv.visible = false
-		vv.modulate = Color.WHITE
-		vv.scale = Vector2.ONE
-		vv.rotation = deg_to_rad(180.0)
-		vv.queue_redraw()
-
-
-func _cancel_pre_exit(vehicle_id: String) -> void:
-	_pre_exit_vehicles.erase(vehicle_id)
-	if _pre_exit_tweens.has(vehicle_id):
-		var tw: Tween = _pre_exit_tweens[vehicle_id]
-		if tw != null and tw.is_valid() and tw.is_running():
-			tw.kill()
-		_pre_exit_tweens.erase(vehicle_id)
-
-
-func _cancel_all_pre_exits() -> void:
-	for vid in _pre_exit_tweens.keys():
-		var tw: Tween = _pre_exit_tweens[vid]
-		if tw != null and tw.is_valid() and tw.is_running():
-			tw.kill()
-	_pre_exit_tweens.clear()
-	_pre_exit_vehicles.clear()
-
-
-func _on_pre_exit_finished(vid: String, tw: Tween) -> void:
-	if not _pre_exit_tweens.has(vid) or _pre_exit_tweens.get(vid) != tw:
-		return
-	_pre_exit_tweens.erase(vid)
-	var vv: Control = _vehicle_views.get(vid)
-	if vv != null and str((_visual_vehicle_state.get(vid, {}) as Dictionary).get("location", "")) == "transit":
-		vv.visible = false
-		vv.modulate = Color.WHITE
-		vv.scale = Vector2.ONE
-		vv.queue_redraw()
+	_release_lane(vid)
+	vv.visible = false
+	vv.modulate = Color.WHITE
+	vv.scale = Vector2.ONE
+	vv.rotation = deg_to_rad(180.0)
+	vv.queue_redraw()
 
 
 func _garage_exit_travel_distance(vv: Control, vec: Vector2) -> float:
@@ -700,41 +1099,6 @@ func _garage_exit_duration(vv: Control, vec: Vector2, time_scale: float) -> floa
 	return max(0.12, dist / 420.0) / max(0.05, time_scale)
 
 
-func _start_pre_exit_visual(vehicle_id: String, state_before: RefCounted) -> bool:
-	## A queued legal dispatch starts leaving the garage immediately on tap,
-	## like the overlapped exits of auto-play; its parking arrival is played
-	## later, one bus at a time, when its queue turn comes.
-	if instant_animations:
-		_visual_vehicle_state[vehicle_id] = {"location": "transit", "bay": -1, "onboard": 0}
-		_pre_exit_vehicles[vehicle_id] = true
-		var vv_i: Control = _vehicle_views.get(vehicle_id)
-		if vv_i != null:
-			vv_i.visible = false
-		return true
-	var vv: Control = _vehicle_views.get(vehicle_id)
-	if vv == null or not vv.visible or vv.get_parent() != _garage_layer:
-		return false
-	var idx: int = level.vehicle_index(vehicle_id)
-	if idx < 0:
-		return false
-	var clear_res: Dictionary = Core.clear_corridor(level, state_before, vehicle_id)
-	var angle_deg: int = int(level.vehicles[idx].pose_angle)
-	if bool(clear_res.get("ok", false)):
-		angle_deg = int(clear_res.get("angle", angle_deg))
-	var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
-	var exit_distance: float = _garage_exit_travel_distance(vv, vec)
-	var out_pos: Vector2 = vv.position + vec * exit_distance
-	var tscale: float = max(0.05, animation_speed_scale)
-	_visual_vehicle_state[vehicle_id] = {"location": "transit", "bay": -1, "onboard": 0}
-	_pre_exit_vehicles[vehicle_id] = true
-	vv.set_hint_highlight(false)
-	var tw: Tween = _make_tween()
-	_pre_exit_tweens[vehicle_id] = tw
-	tw.tween_property(vv, "position", out_pos, _garage_exit_duration(vv, vec, tscale)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.finished.connect(_on_pre_exit_finished.bind(vehicle_id, tw))
-	return true
-
-
 func _exit_demo() -> void:
 	if not demo_mode:
 		return
@@ -752,183 +1116,85 @@ func _start_demo_playback() -> void:
 		if wit.is_empty():
 			break
 		_demo_internal_call = true
-		await request_dispatch(str(wit[0]))
+		request_dispatch(str(wit[0]))
 		_demo_internal_call = false
+		while is_inside_tree() and demo_mode and (mode == UI.RESOLVING or mode == UI.AUTO_FINISHING):
+			await get_tree().process_frame
 		if demo_mode and is_inside_tree() and mode == UI.READY:
 			await _wait(0.35)
 	if not demo_mode or not is_inside_tree():
 		return
 	if mode == UI.WON and demo_loop:
 		if not instant_animations:
-			await get_tree().create_timer(1.2 / max(0.05, animation_speed_scale)).timeout
+			await _wait(1.2)
 		if demo_mode and is_inside_tree():
 			_restart_level()
 			_start_demo_playback()
 
 
 func request_dispatch(vehicle_id: String) -> void:
-	## Accepts bus taps at any active time: immediately when READY, or queued
-	## while a cascade/feedback animation is resolving. A queued legal bus
-	## immediately starts driving out of the garage; its parking arrival is
-	## played later, one bus at a time, when its queue turn comes.
+	## Accepts bus taps immediately (READY or while previous triggers/animation
+	## jobs are still running): Core resolves the action synchronously against
+	## the latest logical state, and presentation triggers all visual effects
+	## non-blocking (no await on tweens) so slots/buses run in parallel.
 	if demo_mode and not _demo_internal_call:
 		return
 	if level == null or state == null:
 		return
 	if mode != UI.READY and mode != UI.RESOLVING:
 		return
-	var busy: bool = _dispatch_processing or _feedback_busy or mode == UI.RESOLVING
-	if busy:
-		_enqueue_dispatch(vehicle_id)
+	if _pending_terminal_outcome != -1:
+		return
+	if state.outcome != GameState.OUTCOME_ONGOING:
 		return
 	_clear_hint_visuals(true)
-	_dispatch_processing = true
-	var gen: int = _animation_generation
-	await _execute_fresh_dispatch(vehicle_id)
-	if gen != _animation_generation:
-		return
-	while gen == _animation_generation and mode == UI.READY and not _dispatch_queue.is_empty():
-		var entry: Dictionary = _dispatch_queue.pop_front()
-		await _execute_queued_entry(entry)
-		if gen != _animation_generation:
-			return
-	if gen != _animation_generation:
-		return
-	if mode != UI.READY:
-		_dispatch_queue.clear()
-	_dispatch_processing = false
-
-
-func _enqueue_dispatch(vehicle_id: String) -> bool:
-	if not _vehicle_views.has(vehicle_id):
-		return false
-	for raw_entry in _dispatch_queue:
-		if str((raw_entry as Dictionary).get("vehicle_id", "")) == vehicle_id:
-			return false
-	var vs: Dictionary = _visual_vehicle_state.get(vehicle_id, {})
-	if str(vs.get("location", "")) != "garage":
-		return false
-	if _preview_terminal:
-		return false
-	# Precompute the queued action against the logical state after all already
-	# accepted actions (Core remains the sole rules authority). The same result
-	# is replayed later when this queue entry gets its visual turn.
-	var previous_state: RefCounted = _preview_state if _preview_state != null else state
-	if previous_state == null:
-		return false
-	var result = Core.apply_action(level, previous_state, vehicle_id, {"solver_cache": solver_cache})
-	_clear_hint_visuals(true)
-	var entry: Dictionary = {
-		"vehicle_id": vehicle_id,
-		"previous_state": previous_state,
-		"result": result,
-		"pre_exit": false,
-		"cue_played": false,
-	}
-	if result.ok:
-		_preview_state = result.state_after
-		_preview_terminal = result.outcome != GameState.OUTCOME_ONGOING
-		if _start_pre_exit_visual(vehicle_id, previous_state):
-			entry["pre_exit"] = true
-			entry["cue_played"] = true
-			if audio_service != null:
-				audio_service.play_cue("dispatch")
-	_dispatch_queue.append(entry)
-	return true
-
-
-func _execute_fresh_dispatch(vehicle_id: String) -> void:
 	var previous_state: RefCounted = state
 	var solver_t0: int = Time.get_ticks_usec()
-	var result = Core.apply_action(level, previous_state, vehicle_id, {"solver_cache": solver_cache})
+	# Keep the logical run ONGOING even if this cascade reaches an auto-finish
+	# candidate state: the player may still dispatch garage buses manually while
+	# animations play. Auto-resolution is decided only at steady idle state in
+	# `_maybe_start_auto_resolution`.
+	var result = Core.apply_action(level, previous_state, vehicle_id, {"solver_cache": solver_cache, "auto_finish": false})
 	var solver_usec: int = Time.get_ticks_usec() - solver_t0
 	if perf_probe_enabled:
 		print("OPERATOR_PERF action vehicle=%s ok=%s outcome=%s usec=%d cache_winnable=%d" % [
 			vehicle_id, str(result.ok), str(result.outcome), solver_usec,
 			(solver_cache.get("winnable", {}) as Dictionary).size(),
 		])
-	_preview_state = result.state_after if result.ok else previous_state
-	_preview_terminal = result.ok and result.outcome != GameState.OUTCOME_ONGOING
-	await _run_dispatch_result(vehicle_id, previous_state, result, false, false)
-
-
-func _execute_queued_entry(entry: Dictionary) -> void:
-	var vehicle_id: String = str(entry.get("vehicle_id", ""))
-	var previous_state: RefCounted = entry.get("previous_state", null)
-	var result = entry.get("result", null)
-	var pre_exit: bool = bool(entry.get("pre_exit", false))
-	var cue_played: bool = bool(entry.get("cue_played", false))
-	if pre_exit:
-		_cancel_pre_exit(vehicle_id)
-		var vv: Control = _vehicle_views.get(vehicle_id)
-		if vv != null:
-			vv.visible = false
-	await _run_dispatch_result(vehicle_id, previous_state, result, pre_exit, cue_played)
-
-
-func _run_dispatch_result(
-	vehicle_id: String,
-	previous_state: RefCounted,
-	result: RefCounted,
-	skip_garage_exit: bool,
-	cue_already_played: bool
-) -> void:
-	var gen: int = _animation_generation
 	if not result.ok:
-		await _handle_rejected_action(vehicle_id, result)
-		if gen != _animation_generation:
-			return
-		sequence_finished.emit()
+		_handle_rejected_action(vehicle_id, result)
 		return
-
 	if not run_timer.is_started() and not demo_mode:
 		run_timer.start()
-	if audio_service != null and not cue_already_played:
+	if audio_service != null:
 		audio_service.play_cue("dispatch")
 	var outcome: int = result.outcome
-	if outcome == GameState.OUTCOME_AUTO_FINISH \
-			or outcome == GameState.OUTCOME_WIN \
+	state = result.state_after
+	_preview_state = state
+	_preview_terminal = outcome != GameState.OUTCOME_ONGOING
+	_play_events_parallel(result.events)
+	state_changed.emit()
+	if outcome == GameState.OUTCOME_WIN \
 			or outcome == GameState.OUTCOME_DEADLOCK_LOSS \
 			or outcome == GameState.OUTCOME_DOOMED_LOSS:
 		run_timer.stop()
-
-	mode = UI.RESOLVING
-	overlay_view.set_mode(mode)
-	_visual_waiting = _copy_string_array(previous_state.waiting_slots)
-	_visual_feed_cursor = previous_state.feed_cursor
-	_visual_queues_remaining = _compute_queues_remaining(_visual_feed_cursor)
-	_apply_visuals_to_board()
-
-	await _play_events(result.events, skip_garage_exit)
-	if gen != _animation_generation:
-		return
-	_apply_state_to_view(result.state_after)
-
-	if outcome == GameState.OUTCOME_AUTO_FINISH:
-		mode = UI.AUTO_FINISHING
-		overlay_view.set_mode(mode)
-		var auto_res = Core.auto_finish(level, result.state_after)
-		if auto_res.ok:
-			await _play_auto_finish(auto_res, result.state_after)
-			if gen != _animation_generation:
-				return
-			_apply_state_to_view(auto_res.state_after)
-			await _finish_run(GameState.OUTCOME_WIN)
+		_pending_terminal_outcome = outcome
+		if _visual_jobs == 0:
+			_pending_terminal_outcome = -1
+			_finish_run(outcome)
 		else:
-			await _finish_run(GameState.OUTCOME_DEADLOCK_LOSS)
-	elif outcome == GameState.OUTCOME_WIN:
-		await _finish_run(GameState.OUTCOME_WIN)
-	elif outcome == GameState.OUTCOME_DEADLOCK_LOSS:
-		await _finish_run(GameState.OUTCOME_DEADLOCK_LOSS)
-	elif outcome == GameState.OUTCOME_DOOMED_LOSS:
-		await _finish_run(GameState.OUTCOME_DOOMED_LOSS)
-	else:
-		if gen != _animation_generation:
-			return
+			mode = UI.RESOLVING
+			overlay_view.set_mode(mode)
+		return
+	if _visual_jobs == 0:
 		mode = UI.READY
 		overlay_view.set_mode(mode)
 		_refresh_overlay_result()
 		sequence_finished.emit()
+		_maybe_start_auto_resolution()
+	else:
+		mode = UI.RESOLVING
+		overlay_view.set_mode(mode)
 
 
 func request_hint() -> Dictionary:
@@ -936,7 +1202,7 @@ func request_hint() -> Dictionary:
 	## Never dispatches, mutates GameState or pauses the timer. No charge when
 	## no winning move exists.
 	last_frank_call = {"ok": false, "vehicle_id": "", "quip": "", "reason": "not_ready"}
-	if demo_mode or mode != UI.READY or _feedback_busy or level == null or state == null or run_outcome != GameState.OUTCOME_ONGOING:
+	if demo_mode or (mode != UI.READY and mode != UI.RESOLVING) or _feedback_busy or _pending_terminal_outcome != -1 or level == null or state == null or run_outcome != GameState.OUTCOME_ONGOING or state.outcome != GameState.OUTCOME_ONGOING:
 		return last_frank_call
 	var next: Dictionary = Solver.next_winning_action(level, state, solver_cache)
 	var quip: String = _frank_quips.next_quip() if _frank_quips != null else ""
@@ -1091,21 +1357,10 @@ func _finish_vault() -> void:
 
 
 func _finish_run(outcome: int) -> void:
-	var gen: int = _animation_generation
 	var elapsed_at_finish: int = run_timer.elapsed_ms()
-	# Let any still-driving full buses finish leaving the viewport before the
-	# result/fail overlay appears; boarding has already finished continuously.
-	while is_inside_tree() and (
-		_animations_paused or not _departing_vehicles.is_empty()
-		or _departures_in_flight > 0 or _arrivals_in_flight > 0
-	):
-		await get_tree().process_frame
-	if gen != _animation_generation:
-		return
 	_dispatch_queue.clear()
 	_preview_state = null
 	_preview_terminal = false
-	_cancel_all_pre_exits()
 	run_outcome = outcome
 	final_elapsed_ms = elapsed_at_finish
 	if outcome == GameState.OUTCOME_WIN:
@@ -1150,6 +1405,8 @@ func _finish_run(outcome: int) -> void:
 func _handle_rejected_action(vehicle_id: String, result: RefCounted) -> void:
 	var reason: String = str(result.reason)
 	last_feedback_kind = ""
+	if _feedback_busy:
+		return
 	if reason == "blocked":
 		last_feedback_kind = "blocked"
 		if audio_service != null:
@@ -1221,6 +1478,7 @@ func _play_blocked_bump(vehicle_id: String) -> void:
 		blocker.position = blocker_base
 	vv.position = base_pos
 	_feedback_busy = false
+	_maybe_start_auto_resolution()
 
 
 func _play_parking_full(vehicle_id: String) -> void:
@@ -1264,126 +1522,168 @@ func _play_parking_full(vehicle_id: String) -> void:
 	board_view.parking_warning = 0.0
 	vv.position = base_pos
 	_feedback_busy = false
+	_maybe_start_auto_resolution()
 
 
-func _play_events(events: Array, auto_finish_phase: bool) -> void:
-	var gen: int = _animation_generation
-	var total: int = events.size()
-	var boarding_step: int = 0
-	for i in range(total):
-		if gen != _animation_generation:
-			return
-		var ev: Dictionary = events[i]
+func _play_events_parallel(events: Array) -> void:
+	## Split an action event stream into dispatch groups. Each bus exits the
+	## garage and drives to its platform first; its followup boarding/refill/
+	## departure events are fired only from the arrival completion trigger.
+	var groups: Array = []
+	var current: Dictionary = {}
+	for raw_ev in events:
+		var ev: Dictionary = raw_ev
 		var ev_type: String = str(ev.get("type", ""))
-		var speed: float = 1.0
-		if i >= 24:
-			speed = 1.5
-		elif i >= 12:
-			speed = 1.25
-		speed *= max(0.05, animation_speed_scale)
+		if ev_type == "vehicle_dispatched":
+			current = {"dispatch": ev, "followup": []}
+			groups.append(current)
+		elif ev_type == "outcome_changed":
+			continue
+		else:
+			if current.is_empty():
+				current = {"dispatch": {}, "followup": []}
+				groups.append(current)
+			(current["followup"] as Array).append(ev)
+	for group in groups:
+		var dispatch_ev: Dictionary = group.get("dispatch", {})
+		var followup: Array = group.get("followup", [])
+		if dispatch_ev.is_empty():
+			var entry: Dictionary = {"events": followup, "ready": true}
+			_followup_order.append(entry)
+			_drain_ready_followups()
+		else:
+			_trigger_vehicle_dispatched(dispatch_ev, followup)
+
+
+func _trigger_followup_events(events: Array) -> void:
+	## Boarding-evaluation loop triggers fired when a bus has arrived at its
+	## platform: tourist boarding/refill token flights and full-bus departures
+	## are all launched non-blocking (waves staggered by core `cycle`).
+	var boarding_step: int = 0
+	for raw_ev in events:
+		var ev: Dictionary = raw_ev
+		var ev_type: String = str(ev.get("type", ""))
+		var cycle: int = int(ev.get("cycle", 0))
 		match ev_type:
-			"vehicle_dispatched":
-				await _animate_vehicle_dispatched(ev, auto_finish_phase, speed)
 			"tourist_boarded":
 				if audio_service != null:
 					audio_service.play_cue("boarding", boarding_step)
 				boarding_step += 1
-				await _animate_tourist_boarded(ev, speed)
+				_trigger_tourist_boarded(ev, cycle)
 			"slot_refilled":
 				if audio_service != null:
 					audio_service.play_cue("refill")
-				await _animate_slot_refilled(ev, speed)
+				_trigger_slot_refilled(ev, cycle)
 			"vehicle_departed":
 				if audio_service != null:
 					audio_service.play_cue("departure")
-				# Non-blocking: boarding into other buses continues while this
-				# bus backs out; arrivals wait for the lane to clear.
-				_start_vehicle_departure(ev, speed)
+				_trigger_vehicle_departed(ev, cycle)
 			"outcome_changed":
 				pass
-		if gen != _animation_generation:
-			return
-		board_view.queue_redraw()
 	board_view.highlight_slot = -1
-	board_view.queue_redraw()
 	_apply_visuals_to_board()
 
 
-func _animate_vehicle_dispatched(ev: Dictionary, auto_finish_phase: bool, speed: float) -> void:
-	var gen: int = _animation_generation
-	var vid: String = str(ev.get("vehicle_id", ""))
-	var bay: int = int(ev.get("bay", 0))
+func _parking_target_center(vid: String) -> Vector2:
+	var vs: Dictionary = _visual_vehicle_state.get(vid, {})
 	var idx: int = level.vehicle_index(vid)
+	if str(vs.get("location", "")) == "parking" and idx >= 0:
+		var bay: int = int(vs.get("bay", 0))
+		var vis: Dictionary = board_view.parking_vehicle_visual(bay, Vector2i(level.vehicles[idx].length, level.vehicles[idx].width))
+		if not vis.is_empty():
+			return vis["center"]
 	var vv: Control = _vehicle_views.get(vid)
-	if vv == null:
+	if vv != null:
+		var vv_global_center: Vector2 = vv.get_global_transform_with_canvas() * (vv.size * 0.5)
+		return board_view.get_global_transform_with_canvas().affine_inverse() * vv_global_center
+	return Vector2.ZERO
+
+
+func _trigger_tourist_boarded(ev: Dictionary, cycle: int) -> void:
+	var slot: int = int(ev.get("slot", -1))
+	var vid: String = str(ev.get("vehicle_id", ""))
+	var color: String = str(ev.get("color", ""))
+	if slot >= 0 and slot < _visual_waiting.size():
+		_visual_waiting[slot] = ""
+		board_view.highlight_slot = slot
+	if instant_animations or slot < 0:
 		return
-	_cancel_pre_exit(vid)
-	_visual_vehicle_state[vid] = {"location": "parking", "bay": bay, "onboard": 0}
-	var footprint := Vector2i(level.vehicles[idx].length, level.vehicles[idx].width)
-	var vis: Dictionary = board_view.parking_vehicle_visual(bay, footprint)
-	if instant_animations:
-		_place_vehicle_in_parking(vv, bay, footprint)
+	var target_center: Vector2 = _parking_target_center(vid)
+	_spawn_visual_job(Callable(self, "_run_board_token_job").bind(slot, color, target_center, _cycle_delay(cycle)))
+
+
+func _run_board_token_job(slot: int, color: String, target_center: Vector2, delay: float) -> void:
+	var gen: int = _animation_generation
+	await _wait(delay)
+	if gen != _animation_generation or not is_inside_tree():
 		return
-	if not auto_finish_phase:
-		# Drive straight out of the garage CRT camera viewport along the clear corridor.
-		var clear_res: Dictionary = Core.clear_corridor(level, state, vid)
-		var angle_deg: int = int(level.vehicles[idx].pose_angle)
-		if bool(clear_res.get("ok", false)):
-			angle_deg = int(clear_res.get("angle", angle_deg))
-		var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
-		var exit_distance: float = _garage_exit_travel_distance(vv, vec)
-		var out_pos: Vector2 = vv.position + vec * exit_distance
-		vv.set_hint_highlight(false)
-		var move_tween: Tween = _make_tween()
-		move_tween.tween_property(vv, "position", out_pos, _garage_exit_duration(vv, vec, speed)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		await move_tween.finished
-		if gen != _animation_generation:
-			return
-		vv.visible = false
-		await _wait(0.07 / speed)
-		if gen != _animation_generation:
-			return
-	# Terminal arrival waits until any departing bus has cleared the viewport
-	# (road clear), then appears from the fixed right side in the drive lane.
-	await _wait_until_road_clear_for_arrival()
+	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot)
+	if slot_rect.size.x <= 0.0:
+		return
+	var tscale: float = max(0.05, animation_speed_scale)
+	var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
+	var token: Control = TouristToken.new()
+	token.color_id = color
+	token.size = Vector2(d, d)
+	token.position = slot_rect.get_center() - Vector2(d, d) * 0.5
+	board_view.add_child(token)
+	var target: Vector2 = target_center - Vector2(d, d) * 0.5
+	var move_time: float = BOARDING_FLIGHT_SECONDS / tscale
+	var tween: Tween = _make_tween()
+	tween.set_parallel(true)
+	tween.tween_property(token, "position", target, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(token, "modulate", Color(1, 1, 1, 0), 0.06 / tscale).set_delay(max(0.0, move_time - 0.05 / tscale))
+	await tween.finished
 	if gen != _animation_generation:
 		return
-	_arrivals_in_flight += 1
-	var target_center: Vector2 = vis["center"]
-	var target_size: Vector2 = vis["size"]
-	var target_rot: float = deg_to_rad(float(vis["angle"]))
-	var lane_y: float = board_view.parking_lane_center_y()
-	var entry_rot: float = deg_to_rad(180.0)
-	_move_vehicle_to_layer(vv, _parking_layer)
-	vv.size = target_size
-	vv.pivot_offset = target_size * 0.5
-	vv.rotation = entry_rot
-	vv.set_hint_highlight(false)
-	var start_center := Vector2(board_view.size.x + target_size.x * 0.75 + 20.0, lane_y)
-	var approach_dx: float = max(18.0, target_size.x * 0.18)
-	var approach_center := Vector2(target_center.x + (lane_y - target_center.y) + approach_dx, lane_y)
-	vv.position = start_center - target_size * 0.5
-	vv.modulate = Color.WHITE
-	vv.visible = true
-	vv.queue_redraw()
-	var lane_dist: float = max(1.0, start_center.distance_to(approach_center))
-	var lane_time: float = clampf(lane_dist / 520.0, 0.22, 0.85) / speed
-	var lane_tween: Tween = _make_tween()
-	lane_tween.tween_property(vv, "position", approach_center - target_size * 0.5, lane_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	await lane_tween.finished
+	if is_instance_valid(token):
+		token.queue_free()
+
+
+func _trigger_slot_refilled(ev: Dictionary, cycle: int) -> void:
+	var slot: int = int(ev.get("slot", -1))
+	var color: String = str(ev.get("color", ""))
+	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot) if slot >= 0 else Rect2()
+	var source_queue: int = -1
+	if _visual_feed_cursor >= 0 and _visual_feed_cursor < level.feed_sources.size():
+		source_queue = int(level.feed_sources[_visual_feed_cursor])
+	var source_center: Vector2 = slot_rect.get_center() if slot >= 0 else Vector2.ZERO
+	if source_queue >= 0:
+		source_center = board_view.queue_token_center(source_queue, 0)
+	_visual_feed_cursor = min(_visual_feed_cursor + 1, level.feed_stream.size())
+	_visual_queues_remaining = _compute_queues_remaining(_visual_feed_cursor)
+	if slot >= 0 and slot < _visual_waiting.size():
+		_visual_waiting[slot] = color
+		board_view.highlight_slot = slot
+	if instant_animations or slot < 0:
+		return
+	_spawn_visual_job(Callable(self, "_run_refill_token_job").bind(slot, color, source_center, _cycle_delay(cycle)))
+
+
+func _run_refill_token_job(slot: int, color: String, source_center: Vector2, delay: float) -> void:
+	var gen: int = _animation_generation
+	await _wait(delay)
+	if gen != _animation_generation or not is_inside_tree():
+		return
+	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot)
+	if slot_rect.size.x <= 0.0:
+		return
+	var tscale: float = max(0.05, animation_speed_scale)
+	var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
+	var token: Control = TouristToken.new()
+	token.color_id = color
+	token.size = Vector2(d, d)
+	token.position = source_center - Vector2(d, d) * 0.5
+	board_view.add_child(token)
+	var move_time: float = REFILL_FLIGHT_SECONDS / tscale
+	var tween: Tween = _make_tween()
+	tween.tween_property(token, "position", slot_rect.get_center() - Vector2(d, d) * 0.5, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	await tween.finished
 	if gen != _animation_generation:
 		return
-	var park_time: float = 0.30 / speed
-	var park_tween: Tween = _make_tween()
-	park_tween.set_parallel(true)
-	park_tween.tween_property(vv, "position", target_center - target_size * 0.5, park_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	park_tween.tween_property(vv, "rotation", target_rot, park_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	await park_tween.finished
-	if gen != _animation_generation:
-		return
-	vv.position = target_center - target_size * 0.5
-	vv.rotation = target_rot
-	_arrivals_in_flight = max(0, _arrivals_in_flight - 1)
+	if is_instance_valid(token):
+		token.queue_free()
+
 
 func _move_vehicle_to_layer(vv: Control, layer: Control) -> void:
 	if vv.get_parent() == layer:
@@ -1428,137 +1728,6 @@ func _place_vehicle_in_garage(vv: Control, vehicle_index: int) -> void:
 	vv.scale = Vector2.ONE
 	vv.queue_redraw()
 
-func _animate_tourist_boarded(ev: Dictionary, speed: float) -> void:
-	var gen: int = _animation_generation
-	var slot: int = int(ev.get("slot", -1))
-	var vid: String = str(ev.get("vehicle_id", ""))
-	var color: String = str(ev.get("color", ""))
-	if slot >= 0 and slot < _visual_waiting.size():
-		_visual_waiting[slot] = ""
-		board_view.highlight_slot = slot
-		board_view.waiting_visual = _copy_string_array(_visual_waiting)
-		board_view.queue_redraw()
-	if instant_animations:
-		return
-	var vv: Control = _vehicle_views.get(vid)
-	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot) if slot >= 0 else Rect2()
-	if vv != null and vv.visible and slot >= 0:
-		var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
-		var token: Control = TouristToken.new()
-		token.color_id = color
-		token.size = Vector2(d, d)
-		token.position = slot_rect.get_center() - Vector2(d, d) * 0.5
-		board_view.add_child(token)
-		var vv_global_center: Vector2 = vv.get_global_transform_with_canvas() * (vv.size * 0.5)
-		var center_in_board: Vector2 = board_view.get_global_transform_with_canvas().affine_inverse() * vv_global_center
-		var target: Vector2 = center_in_board - Vector2(d, d) * 0.5
-		var move_time: float = 0.24 / speed
-		var tween: Tween = _make_tween()
-		tween.set_parallel(true)
-		tween.tween_property(token, "position", target, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-		tween.tween_property(token, "modulate", Color(1, 1, 1, 0), 0.06 / speed).set_delay(max(0.0, move_time - 0.05 / speed))
-		await tween.finished
-		if is_instance_valid(token):
-			token.queue_free()
-		if gen != _animation_generation:
-			return
-	else:
-		await _wait(0.12 / speed)
-
-
-func _animate_slot_refilled(ev: Dictionary, speed: float) -> void:
-	var gen: int = _animation_generation
-	var slot: int = int(ev.get("slot", -1))
-	var color: String = str(ev.get("color", ""))
-	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot) if slot >= 0 else Rect2()
-	var source_queue: int = -1
-	if _visual_feed_cursor >= 0 and _visual_feed_cursor < level.feed_sources.size():
-		source_queue = int(level.feed_sources[_visual_feed_cursor])
-	var source_center: Vector2 = slot_rect.get_center() if slot >= 0 else Vector2.ZERO
-	if source_queue >= 0:
-		source_center = board_view.queue_token_center(source_queue, 0)
-	# Keep the waiting slot visually empty until the refill tourist arrives from
-	# the supplying queue's front position.
-	if slot >= 0 and slot < _visual_waiting.size():
-		_visual_waiting[slot] = ""
-		board_view.highlight_slot = slot
-	_visual_feed_cursor = min(_visual_feed_cursor + 1, level.feed_stream.size())
-	_visual_queues_remaining = _compute_queues_remaining(_visual_feed_cursor)
-	_apply_visuals_to_board()
-	if instant_animations:
-		if slot >= 0 and slot < _visual_waiting.size():
-			_visual_waiting[slot] = color
-			_apply_visuals_to_board()
-		board_view.highlight_slot = -1
-		board_view.queue_redraw()
-		return
-	if slot >= 0 and slot < _visual_waiting.size():
-		var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
-		var token: Control = TouristToken.new()
-		token.color_id = color
-		token.size = Vector2(d, d)
-		token.position = source_center - Vector2(d, d) * 0.5
-		board_view.add_child(token)
-		var move_time: float = 0.16 / speed
-		var tween: Tween = _make_tween()
-		tween.tween_property(token, "position", slot_rect.get_center() - Vector2(d, d) * 0.5, move_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-		await tween.finished
-		if is_instance_valid(token):
-			token.queue_free()
-		if gen != _animation_generation:
-			return
-		_visual_waiting[slot] = color
-		_apply_visuals_to_board()
-	else:
-		await _wait(0.10 / speed)
-		if gen != _animation_generation:
-			return
-	board_view.highlight_slot = -1
-	board_view.queue_redraw()
-
-
-func _play_auto_finish(auto_result: RefCounted, trigger_state: RefCounted) -> void:
-	var gen: int = _animation_generation
-	var remaining_ids: Array[String] = []
-	for i in range(level.vehicles.size()):
-		if (trigger_state.garage_mask & (1 << i)) != 0:
-			remaining_ids.append(level.vehicles[i].id)
-	if not instant_animations and not remaining_ids.is_empty():
-		var tween: Tween = _make_tween()
-		tween.set_parallel(true)
-		var any: bool = false
-		var tscale_af: float = max(0.05, animation_speed_scale)
-		for vid in remaining_ids:
-			var vv: Control = _vehicle_views.get(vid)
-			if vv == null or not vv.visible:
-				continue
-			var idx: int = level.vehicle_index(vid)
-			var angle_deg: int = int(level.vehicles[idx].pose_angle)
-			var clear_res: Dictionary = Core.clear_corridor(level, trigger_state, vid)
-			if bool(clear_res.get("ok", false)):
-				angle_deg = int(clear_res.get("angle", angle_deg))
-			var vec: Vector2 = Vector2.from_angle(deg_to_rad(float(angle_deg)))
-			var exit_distance: float = _garage_exit_travel_distance(vv, vec)
-			var out_pos: Vector2 = vv.position + vec * exit_distance
-			var af_duration: float = _garage_exit_duration(vv, vec, tscale_af)
-			tween.tween_property(vv, "position", out_pos, af_duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-			tween.tween_property(vv, "modulate:a", 0.0, af_duration)
-			any = true
-		if any:
-			await tween.finished
-		if gen != _animation_generation:
-			return
-	for vid2 in remaining_ids:
-		var vv2: Control = _vehicle_views.get(vid2)
-		if vv2 != null:
-			vv2.visible = false
-			vv2.modulate = Color.WHITE
-			vv2.scale = Vector2.ONE
-			vv2.set_hint_highlight(false)
-			vv2.queue_redraw()
-		_visual_vehicle_state[vid2] = {"location": "transit", "bay": -1, "onboard": 0}
-	await _play_events(auto_result.events, true)
-
 func _wait(seconds: float) -> void:
 	if instant_animations:
 		return
@@ -1582,17 +1751,6 @@ func _apply_state_to_view(new_state: RefCounted) -> void:
 	for i in range(level.vehicles.size()):
 		var v = level.vehicles[i]
 		var vv: Control = _vehicle_views[v.id]
-		if _pre_exit_vehicles.has(v.id):
-			# A queued legal bus may already be driving out of the garage while
-			# the previous action's state is being applied; keep its visual
-			# transit untouched until its own queue turn brings it to parking.
-			_visual_vehicle_state[v.id] = {"location": "transit", "bay": -1, "onboard": 0}
-			continue
-		if _departing_vehicles.has(v.id):
-			# Full bus departure runs asynchronously while cascades continue;
-			# keep its view/tween alive until it leaves the viewport.
-			_visual_vehicle_state[v.id] = {"location": "departed", "bay": -1, "onboard": 0}
-			continue
 		if (state.garage_mask & (1 << i)) != 0:
 			_visual_vehicle_state[v.id] = {"location": "garage", "bay": -1, "onboard": 0}
 		elif parked_by_index.has(i):
@@ -1664,7 +1822,8 @@ func _position_vehicle_views_from_visual() -> void:
 		var vv: Control = _vehicle_views[vid]
 		var vs: Dictionary = _visual_vehicle_state.get(vid, {})
 		var loc: String = str(vs.get("location", "departed"))
-		if _departing_vehicles.has(vid):
+		if _vehicle_has_pending_job(vid) or _departing_vehicles.has(vid):
+			# Active per-vehicle motion job owns this view until it finishes.
 			continue
 		if loc == "garage":
 			var idx: int = level.vehicle_index(vid)
@@ -1674,9 +1833,6 @@ func _position_vehicle_views_from_visual() -> void:
 			var bay: int = int(vs.get("bay", 0))
 			var footprint := Vector2i(level.vehicles[idx2].length, level.vehicles[idx2].width)
 			_place_vehicle_in_parking(vv, bay, footprint)
-		elif loc == "transit":
-			# Pre-exit tween owns this view until its queued turn takes over.
-			continue
 		else:
 			vv.visible = false
 		vv.queue_redraw()

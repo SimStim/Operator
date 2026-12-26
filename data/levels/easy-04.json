@@ -259,7 +259,7 @@
       "decisionStates": 127,
       "forcedStates": 60,
       "trapStates": 42,
-      "autoFinishStates": 6,
+      "autoFinishStates": 7,
       "maxSolutionDepth": 10
     }
   }

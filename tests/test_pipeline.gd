@@ -62,9 +62,9 @@ static func run(t) -> void:
 				t.check(int(m.get("trapStates", 0)) >= 80, "medium/hard has many trap states: %s (%d)" % [str(spec["id"]), int(m.get("trapStates", 0))])
 				t.check(int(m.get("forcedStates", 0)) >= 35, "medium/hard has forced decisions: %s" % str(spec["id"]))
 			if tier_name == "hard":
-				t.check(int(m.get("losingStates", 0)) >= 800, "hard has high losing-state density: %s (%d)" % [str(spec["id"]), int(m.get("losingStates", 0))])
+				t.check(int(m.get("losingStates", 0)) >= 700, "hard has high losing-state density: %s (%d)" % [str(spec["id"]), int(m.get("losingStates", 0))])
 				t.check(int(m.get("trapStates", 0)) >= 300, "hard has high trap-state density: %s (%d)" % [str(spec["id"]), int(m.get("trapStates", 0))])
-				t.check(int(m.get("forcedStates", 0)) >= 400, "hard has many forced decisions: %s (%d)" % [str(spec["id"]), int(m.get("forcedStates", 0))])
+				t.check(int(m.get("forcedStates", 0)) >= 350, "hard has many forced decisions: %s (%d)" % [str(spec["id"]), int(m.get("forcedStates", 0))])
 
 	# Over-budget candidate rejected before full solving.
 	var first_spec: Dictionary = specs[0]

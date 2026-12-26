@@ -97,6 +97,47 @@ static func run(t) -> void:
 		t.eq(str(step2.events[4]["vehicle_id"]), "A", "refilled red triggers older A and departs")
 		t.check(step2.state_after.is_won(), "chain final state won")
 
+	# --- Parallel cycle: all waiting slots board in one cycle before full buses leave ---
+	var cycle_level = Helpers.simple_level(
+		[
+			{"id": "A", "color": "blue", "capacity": 2},
+			{"id": "B", "color": "red", "capacity": 2},
+		],
+		[["blue", "blue", "red", "red"]],
+		[0],
+		2,
+		2
+	)
+	t.check(cycle_level != null, "cycle level parses")
+	if cycle_level != null:
+		var init_cy = Rules.initial_state(cycle_level)
+		var res_cy = Core.apply_action(cycle_level, init_cy, "A", NO_SHORTCUTS)
+		t.check(res_cy.ok, "cycle dispatch accepted")
+		t.arr_eq(
+			_event_types(res_cy.events),
+			[
+				"vehicle_dispatched",
+				"tourist_boarded", "slot_refilled",
+				"tourist_boarded", "slot_refilled",
+				"vehicle_departed",
+			],
+			"both waiting slots board in cycle 1 before full-bus departure"
+		)
+		var board_cycles: Array[int] = []
+		var dep_cycles: Array[int] = []
+		for ev in res_cy.events:
+			if str(ev["type"]) == "tourist_boarded":
+				board_cycles.append(int(ev.get("cycle", 0)))
+				t.eq(str(ev.get("vehicle_id", "")), "A", "blue slots board blue A")
+			elif str(ev["type"]) == "vehicle_departed":
+				dep_cycles.append(int(ev.get("cycle", 0)))
+				t.eq(str(ev.get("vehicle_id", "")), "A", "A leaves after cycle sweep")
+		t.arr_eq(board_cycles, [1, 1], "parallel slots board in the same cycle")
+		t.arr_eq(dep_cycles, [1], "full bus departs at end of that cycle")
+		t.arr_eq(res_cy.state_after.waiting_slots, ["red", "red"], "both slots refilled in slot order")
+		t.eq(res_cy.state_after.feed_cursor, 4, "feed cursor advanced for both refills")
+		t.eq(res_cy.state_after.parked.size(), 0, "A departed from parking")
+
 	# --- Priority: fewest remaining seats beats older parked vehicle ---
 	var priority = Helpers.simple_level(
 		[

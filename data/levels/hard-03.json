@@ -431,13 +431,13 @@
       "legalFirstMoves": 4,
       "winningFirstMoves": 4,
       "losingFirstMoves": 0,
-      "reachableStates": 3998,
-      "winningStates": 1185,
-      "losingStates": 2813,
-      "decisionStates": 1184,
-      "forcedStates": 511,
-      "trapStates": 931,
-      "autoFinishStates": 27,
+      "reachableStates": 4464,
+      "winningStates": 1387,
+      "losingStates": 3077,
+      "decisionStates": 1386,
+      "forcedStates": 580,
+      "trapStates": 1100,
+      "autoFinishStates": 24,
       "maxSolutionDepth": 18
     }
   }

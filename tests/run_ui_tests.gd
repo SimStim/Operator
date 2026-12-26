@@ -184,6 +184,7 @@ func _initialize() -> void:
 	await _test_call_frank_and_scoring()
 	await _test_top_bar_always_active()
 	await _test_audio_and_coverage()
+	await _test_parallel_triggers()
 	await _test_continuous_boarding_and_road_clear()
 	await _test_demo_mode()
 	await _test_randomized_taps()
@@ -234,25 +235,27 @@ func _test_rejected_feedback() -> void:
 	await screen.request_dispatch("v3")
 	t.eq(Core.canonical_key(level, screen.state), key_before, "animated blocked bump leaves state unchanged")
 	t.eq(screen.last_feedback_kind, "blocked", "animated blocked bump kind")
-	t.eq(screen.mode, UI.READY, "animated blocked bump returns READY")
-	t.check(not screen._feedback_busy, "blocked feedback releases input lock")
+	t.eq(screen.mode, UI.READY, "animated blocked bump stays READY")
+	t.check(screen._feedback_busy, "animated blocked bump starts non-blocking feedback")
+	await _wait_ui_idle(screen, 1200)
+	t.check(not screen._feedback_busy, "animated blocked bump releases feedback flag")
 	t.check(not screen.run_timer.is_started(), "animated blocked bump does not start timer")
 	await _free_screen(screen)
 
-	# Tap during blocked-bump feedback is queued and dispatched after feedback.
+	# Tap during blocked-bump feedback applies immediately (no serialized wait).
 	screen = await _spawn_screen(Callable(), false)
 	screen.animation_speed_scale = 2.0
 	level = screen.level
 	screen.request_dispatch("v3")
 	t.check(screen._feedback_busy, "blocked feedback animation is active")
 	screen.request_dispatch("v0")
-	t.eq(screen.state.action_count, 0, "queued tap waits during feedback animation")
+	t.eq(screen.state.action_count, 1, "tap during feedback applies immediately without waiting")
 	var fb_frames: int = await _wait_ui_idle(screen, 1200)
-	t.check(fb_frames < 1200, "feedback + queued dispatch completes")
-	t.eq(screen.state.action_count, 1, "queued tap dispatches after feedback")
+	t.check(fb_frames < 1200, "feedback + concurrent dispatch completes")
+	t.eq(screen.state.action_count, 1, "concurrent dispatch remains applied after feedback")
 	var expected_after_fb: Dictionary = Solver.new_cache()
 	var fb_expected = Core.apply_action(level, Core.initial_state(level), "v0", {"solver_cache": expected_after_fb})
-	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, fb_expected.state_after), "queued during-feedback state matches core")
+	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, fb_expected.state_after), "during-feedback dispatch state matches core")
 	await _free_screen(screen)
 
 	# Bump timing: the blocker stays still while the tapped bus approaches and
@@ -332,7 +335,9 @@ func _test_rejected_feedback() -> void:
 	await screen.request_dispatch("v0")
 	t.eq(screen.last_feedback_kind, "parking_full", "animated parking-full feedback path")
 	t.eq(Core.canonical_key(level, screen.state), full_key2, "animated parking-full state unchanged")
-	t.check(not screen._feedback_busy, "animated parking-full releases input lock")
+	t.check(screen._feedback_busy, "animated parking-full starts non-blocking feedback")
+	await _wait_ui_idle(screen, 1200)
+	t.check(not screen._feedback_busy, "animated parking-full releases feedback flag")
 	t.check(not screen.run_timer.is_started(), "animated parking-full does not start timer")
 	t.eq(screen.board_view.parking_shake_offset, Vector2.ZERO, "animated parking shake resets")
 	t.eq(screen.board_view.parking_warning, 0.0, "animated parking warning resets")
@@ -430,30 +435,29 @@ func _test_input_locks() -> void:
 	t.eq(screen.mode, UI.AUTO_FINISHING, "cancel returns AUTO_FINISHING")
 	await _free_screen(screen)
 
-	# Immediate garage exit visual for a queued tap: bus starts moving out of
-	# the garage at tap time while the previous cascade is still resolving, and
-	# only shows up in the terminal when its queue turn comes.
+	# Non-blocking taps during an active cascade: second legal tap applies
+	# logically immediately and starts its garage exit concurrently.
 	screen = await _spawn_screen(clock, false)
 	screen.animation_speed_scale = 1.0
 	level = screen.level
-	var queued_vv: Control = screen._vehicle_views["v1"]
-	var queued_base: Vector2 = queued_vv.position
+	var second_vv: Control = screen._vehicle_views["v1"]
+	var second_base: Vector2 = second_vv.position
 	screen.request_dispatch("v0")
 	await process_frame
 	screen.request_dispatch("v1")
-	t.eq(str((screen._visual_vehicle_state.get("v1", {}) as Dictionary).get("location", "")), "transit", "queued legal bus starts exiting garage immediately on tap")
+	t.eq(screen.state.action_count, 2, "tap during ongoing cascade applies immediately without queue wait")
+	t.eq(str((screen._visual_vehicle_state.get("v1", {}) as Dictionary).get("location", "")), "transit", "second dispatched bus enters transit toward its platform")
 	await create_timer(0.05).timeout
-	t.eq(screen.mode, UI.RESOLVING, "previous cascade still resolving while queued bus exits garage")
-	t.check(queued_vv.position.distance_to(queued_base) > 0.1, "queued bus visibly moving out of garage before it can park")
+	t.eq(screen.mode, UI.RESOLVING, "previous cascade still animating while second bus exits garage")
+	t.check(second_vv.position.distance_to(second_base) > 0.1, "second bus visibly moves out of garage concurrently")
 	var immediate_frames: int = await _wait_ui_idle(screen, 1200)
-	t.check(immediate_frames < 1200, "immediate-exit queued dispatch completes")
-	t.eq(screen.mode, UI.READY, "immediate-exit queue returns READY")
-	t.eq(screen.state.action_count, 2, "both v0 and queued v1 dispatched")
+	t.check(immediate_frames < 1200, "concurrent dispatch animation completes")
+	t.eq(screen.mode, UI.READY, "concurrent dispatches return READY")
 	var exp_cache2: Dictionary = Solver.new_cache()
 	var e0 = Core.apply_action(level, Core.initial_state(level), "v0", {"solver_cache": exp_cache2})
 	var e1 = Core.apply_action(level, e0.state_after, "v1", {"solver_cache": exp_cache2})
-	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, e1.state_after), "immediate-exit queued actions match core sequence")
-	_assert_visual_sync(screen, "after immediate-exit queued dispatch")
+	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, e1.state_after), "concurrent dispatch actions match core sequence")
+	_assert_visual_sync(screen, "after concurrent dispatch")
 	await _free_screen(screen)
 
 
@@ -1109,6 +1113,131 @@ func _test_audio_and_coverage() -> void:
 	await _free_screen(screen)
 
 
+func _test_parallel_triggers() -> void:
+	# Boarding evaluation must wait until the dispatched bus has actually
+	# arrived at its platform; then all waiting slots board/refill concurrently.
+	var screen = await _spawn_screen(Callable(), false)
+	screen.animation_speed_scale = 2.0
+	var initial = Core.initial_state(screen.level)
+	screen.request_dispatch("v0")
+	t.eq(screen.mode, UI.RESOLVING, "parallel dispatch starts resolving")
+	t.eq(screen.state.action_count, 1, "dispatch applies logically immediately")
+	t.eq(str((screen._visual_vehicle_state.get("v0", {}) as Dictionary).get("location", "")), "transit", "dispatched bus is still travelling to platform")
+	t.eq(screen._visual_waiting, initial.waiting_slots, "waiting row is not evaluated on tap before bus arrival")
+	var tokens_now: int = 0
+	for child in screen.board_view.get_children():
+		if child is TouristToken:
+			tokens_now += 1
+	t.eq(tokens_now, 0, "no boarding token flights start before bus arrives")
+	var frames: int = 0
+	var tokens: int = 0
+	while frames < 1200:
+		tokens = 0
+		for child in screen.board_view.get_children():
+			if child is TouristToken:
+				tokens += 1
+		if tokens >= 4:
+			break
+		await process_frame
+		frames += 1
+	t.check(tokens >= 4, "two slots board and refill concurrently after arrival (tokens=%d frames=%d)" % [tokens, frames])
+	t.check(frames > 0, "boarding evaluation waited for arrival animation")
+	t.eq(str((screen._visual_vehicle_state.get("v0", {}) as Dictionary).get("location", "")), "parking", "bus parked before boarding evaluation triggers")
+	var expected_cache: Dictionary = Solver.new_cache()
+	var exp0 = Core.apply_action(screen.level, initial, "v0", {"solver_cache": expected_cache})
+	t.eq(screen._visual_waiting, exp0.state_after.waiting_slots, "waiting row updated at arrival-triggered evaluation")
+	await _wait_ui_idle(screen, 1200)
+	t.eq(screen.mode, UI.READY, "arrival-triggered evaluation settles back to READY")
+	t.eq(Core.canonical_key(screen.level, screen.state), Core.canonical_key(screen.level, exp0.state_after), "parallel triggers match core action")
+	_assert_visual_sync(screen, "parallel triggers final")
+	await _free_screen(screen)
+
+	# Taps during ongoing visual jobs still apply immediately without a queue.
+	screen = await _spawn_screen(Callable(), false)
+	screen.animation_speed_scale = 4.0
+	screen.request_dispatch("v0")
+	screen.request_dispatch("v1")
+	t.eq(screen.state.action_count, 2, "second tap applies immediately during active visual jobs")
+	t.eq(screen.mode, UI.RESOLVING, "visual jobs remain parallel resolving")
+	await _wait_ui_idle(screen, 1200)
+	var exp_cache2: Dictionary = Solver.new_cache()
+	var e0 = Core.apply_action(screen.level, Core.initial_state(screen.level), "v0", {"solver_cache": exp_cache2})
+	var e1 = Core.apply_action(screen.level, e0.state_after, "v1", {"solver_cache": exp_cache2})
+	t.eq(Core.canonical_key(screen.level, screen.state), Core.canonical_key(screen.level, e1.state_after), "parallel taps match core action sequence")
+	_assert_visual_sync(screen, "parallel taps final")
+	await _free_screen(screen)
+
+	# Rapid full-witness tapping without waiting: repeated bay reuse must not
+	# deadlock arrivals (queue head must ignore later queued arrivals), and all
+	# arrival-triggered boarding/departures must still reach WON.
+	screen = await _spawn_screen(Callable(), false)
+	screen.animation_speed_scale = 4.0
+	var witness: Array = screen.level.solver_metadata.get("witness", [])
+	for raw_vid in witness:
+		screen.request_dispatch(str(raw_vid))
+	t.check(screen.state.is_won(), "rapid full-witness taps apply all logical actions")
+	var rapid_tokens: bool = false
+	var rapid_frames: int = 0
+	while rapid_frames < 1400 and screen.mode != UI.WON:
+		for child2 in screen.board_view.get_children():
+			if child2 is TouristToken:
+				rapid_tokens = true
+				break
+		await process_frame
+		rapid_frames += 1
+	t.eq(screen.mode, UI.WON, "rapid multi-tap arrival/boarding workflow does not deadlock")
+	t.check(rapid_tokens, "rapid multi-tap workflow plays boarding flights after arrivals")
+	t.eq(screen._approach_wait_queue.size(), 0, "approach waiting queue drains")
+	t.check(screen._preferred_bays.is_empty(), "approach bay preferences drain")
+	_assert_visual_sync(screen, "rapid full-witness final")
+	await _free_screen(screen)
+
+	# Prefer a currently vacant platform bay over waiting for an occupied bay:
+	# core assigns bay 0, but bay 0 is visibly occupied and bay 1 is free.
+	screen = await _spawn_screen(Callable(), false)
+	screen.animation_speed_scale = 4.0
+	screen._visual_vehicle_state["v5"] = {"location": "parking", "bay": 0, "onboard": 0}
+	screen.request_dispatch("v0")
+	t.eq(str((screen._visual_vehicle_state.get("v0", {}) as Dictionary).get("location", "")), "transit", "dispatched bus starts transit")
+	t.eq(int((screen._visual_vehicle_state.get("v0", {}) as Dictionary).get("bay", -1)), 1, "approaching bus uses a visually vacant bay instead of occupied core bay")
+	t.eq(int(screen.state.parked[0].bay), 1, "parked record bay synced to visually chosen bay")
+	await _wait_ui_idle(screen, 1200)
+	t.eq(int((screen._visual_vehicle_state.get("v0", {}) as Dictionary).get("bay", -1)), 1, "bus parks at visually chosen vacant bay")
+	var v0_vis: Dictionary = screen.board_view.parking_vehicle_visual(1, Vector2i(screen.level.vehicles[0].length, screen.level.vehicles[0].width))
+	var v0_center: Vector2 = screen._parking_layer.position + screen._vehicle_views["v0"].position + screen._vehicle_views["v0"].pivot_offset
+	t.check(v0_center.distance_to(v0_vis["center"]) < 0.05, "bus view centered on chosen vacant bay")
+	await _free_screen(screen)
+
+	# Re-evaluate waiting approaching buses on any vacancy: when all bays are
+	# occupied, waiting buses get no fixed bay; the first in line takes the next
+	# bay that becomes free (wherever it is), then the next waiting bus does too.
+	screen = await _spawn_screen(Callable(), false)
+	screen.animation_speed_scale = 4.0
+	screen._visual_vehicle_state["v2"] = {"location": "parking", "bay": 0, "onboard": 0}
+	screen._visual_vehicle_state["v3"] = {"location": "parking", "bay": 1, "onboard": 0}
+	screen._visual_vehicle_state["v4"] = {"location": "parking", "bay": 2, "onboard": 0}
+	screen._visual_vehicle_state["v5"] = {"location": "parking", "bay": 3, "onboard": 0}
+	screen.request_dispatch("v0")
+	screen.request_dispatch("v1")
+	t.eq(int((screen._visual_vehicle_state.get("v0", {}) as Dictionary).get("bay", -1)), -1, "waiting approach bus has no locked bay when platforms full")
+	t.eq(int((screen._visual_vehicle_state.get("v1", {}) as Dictionary).get("bay", -1)), -1, "second waiting bus has no locked bay")
+	t.arr_eq(screen._approach_wait_queue, ["v0", "v1"], "approach waiting line is FIFO")
+	screen._visual_vehicle_state["v4"] = {"location": "departed", "bay": -1, "onboard": 0}
+	screen._assign_waiting_approaches()
+	t.eq(int((screen._visual_vehicle_state.get("v0", {}) as Dictionary).get("bay", -1)), 2, "first approaching bus assigned newly vacant bay 2")
+	t.eq(int(screen.state.parked[0].bay), 2, "first waiting bus parked bay synced")
+	t.eq(int((screen._visual_vehicle_state.get("v1", {}) as Dictionary).get("bay", -1)), -1, "second bus still waits for next vacancy")
+	t.arr_eq(screen._approach_wait_queue, ["v1"], "second bus stays first in line")
+	screen._visual_vehicle_state["v2"] = {"location": "departed", "bay": -1, "onboard": 0}
+	screen._assign_waiting_approaches()
+	t.eq(int((screen._visual_vehicle_state.get("v1", {}) as Dictionary).get("bay", -1)), 0, "next vacancy assigned to next bus in line")
+	t.eq(int(screen.state.parked[1].bay), 0, "second waiting bus parked bay synced")
+	t.eq(screen._approach_wait_queue.size(), 0, "approach waiting line drains after assignments")
+	screen._restart_level()
+	await process_frame
+	await _free_screen(screen)
+
+
 func _test_continuous_boarding_and_road_clear() -> void:
 	var screen = await _spawn_screen(Callable(), true)
 	var level = screen.level
@@ -1119,13 +1248,32 @@ func _test_continuous_boarding_and_road_clear() -> void:
 	screen.instant_animations = false
 	screen.animation_speed_scale = 1.5
 	screen.request_dispatch("v5")
+	t.eq(str((screen._visual_vehicle_state.get("v5", {}) as Dictionary).get("location", "")), "transit", "auto-finish dispatch starts in transit")
+	t.check(screen._departing_vehicles.is_empty(), "no departure starts before dispatched bus arrives")
 	var saw_departure: bool = false
 	var saw_boarding_while_departing: bool = false
 	var saw_visible_departing_bus: bool = false
+	var max_departing: int = 0
+	var max_arrivals: int = 0
+	var first_tokens_frame: int = -1
+	var first_departure_frame: int = -1
+	var saw_arrival_priority: bool = false
+	var overlap_lane: bool = false
+	var last_lane_owner: String = ""
 	var frames: int = 0
-	while frames < 900 and screen.mode != UI.WON:
+	while frames < 1800 and screen.mode != UI.WON:
+		var has_tokens: bool = false
+		for tchild in screen.board_view.get_children():
+			if tchild is TouristToken:
+				has_tokens = true
+				break
+		if has_tokens and first_tokens_frame < 0:
+			first_tokens_frame = frames
 		if not screen._departing_vehicles.is_empty():
+			if first_departure_frame < 0:
+				first_departure_frame = frames
 			saw_departure = true
+			max_departing = max(max_departing, screen._departing_vehicles.size())
 			for vid2 in screen._departing_vehicles.keys():
 				var dv: Control = screen._vehicle_views.get(vid2)
 				if dv != null and dv.visible:
@@ -1133,11 +1281,25 @@ func _test_continuous_boarding_and_road_clear() -> void:
 			for child in screen.board_view.get_children():
 				if child is TouristToken:
 					saw_boarding_while_departing = true
+		if not screen._departing_vehicles.is_empty() and screen._arrivals_in_flight > 0:
+			overlap_lane = true
+		var lane_owner: String = str(screen._lane_owner_vid)
+		if lane_owner != last_lane_owner:
+			if lane_owner != "" and screen._arrivals_in_flight > 0 and not screen._lane_departure_queue.is_empty():
+				saw_arrival_priority = true
+			last_lane_owner = lane_owner
+		max_arrivals = max(max_arrivals, screen._arrivals_in_flight)
 		await process_frame
 		frames += 1
 	t.check(saw_departure, "departure animation runs asynchronously")
 	t.check(saw_visible_departing_bus, "departing bus stays visible while driving off")
 	t.check(saw_boarding_while_departing, "tourist boarding continues while a full bus drives off")
+	t.check(max_departing >= 1 and max_departing <= 1, "at most one bus reverses out on the lane at a time (max=%d)" % max_departing)
+	t.check(max_arrivals >= 1 and max_arrivals <= 1, "at most one bus approaches on the lane at a time (max=%d)" % max_arrivals)
+	t.check(not overlap_lane, "departures never start overlapping an approaching bus")
+	t.check(saw_arrival_priority, "approaching bus gets lane priority over waiting departure")
+	t.check(first_tokens_frame >= 0, "boarding evaluation starts after arrival")
+	t.check(first_departure_frame > first_tokens_frame, "boarding happens before full bus departure starts (boards frame=%d depart frame=%d)" % [first_tokens_frame, first_departure_frame])
 	await _wait_ui_idle(screen, 1200)
 	t.eq(screen.mode, UI.WON, "continuous boarding auto-finish reaches WON")
 	t.check(screen.state.is_won(), "continuous boarding final state won")
