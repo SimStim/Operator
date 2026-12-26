@@ -28,6 +28,7 @@ static func run(t) -> void:
 	t.eq(int(loaded["saveVersion"]), SaveStore.SAVE_VERSION, "fresh load saveVersion")
 	t.eq(bool(loaded["settings"]["sound"]), true, "default sound setting true")
 	t.eq(bool(loaded["settings"]["music"]), true, "default music setting true")
+	t.eq(bool(loaded["settings"]["autoPlay"]), true, "default auto play on idle setting true")
 	t.eq((loaded["levels"] as Dictionary).size(), 0, "fresh load has no level records")
 	t.check(store.warnings.size() >= 1, "fresh load records a warning")
 
@@ -62,10 +63,12 @@ static func run(t) -> void:
 	t.check(store.set_setting("music", false), "music setting toggle saves")
 	t.eq(store.set_setting("voice", true), false, "unknown setting rejected")
 	t.check(store.set_setting("sound", false), "sound setting toggle saves")
+	t.check(store.set_setting("autoPlay", false), "auto play setting toggle saves")
 	var reloaded = SaveStore.new(path, _fixed_clock())
 	var data2: Dictionary = reloaded.load_save()
 	t.eq(bool(data2["settings"]["music"]), false, "music setting persisted")
 	t.eq(bool(data2["settings"]["sound"]), false, "sound setting persisted")
+	t.eq(bool(data2["settings"]["autoPlay"]), false, "auto play setting persisted")
 	var rec2: Dictionary = reloaded.get_level("test-level-a")
 	t.eq(bool(rec2["solved"]), true, "solved status persisted")
 	t.eq(int(rec2["bestScore"]), 1200, "best score persisted")
@@ -136,6 +139,7 @@ static func run(t) -> void:
 	t.eq(int(mdata["saveVersion"]), SaveStore.SAVE_VERSION, "migration updates saveVersion")
 	t.eq(bool(mdata["settings"]["sound"]), false, "migration preserves set setting")
 	t.eq(bool(mdata["settings"]["music"]), true, "migration fills missing setting default")
+	t.eq(bool(mdata["settings"]["autoPlay"]), true, "migration defaults auto play on idle to on")
 	var mrec: Dictionary = mdata["levels"]["test-level-b"]
 	t.eq(int(mrec["bestScore"]), 1500, "migration preserves best score")
 	t.eq(mrec["bestHintedScore"], null, "migration fills missing hinted best")

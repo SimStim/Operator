@@ -49,10 +49,10 @@ func _show_level_select() -> void:
 	current_view = view
 	add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	view.bind(catalog, progression, false)
+	view.bind(catalog, progression, false, save_store)
 	view.level_selected.connect(_open_level)
 	view.vault_requested.connect(_show_vault)
-	view.demo_requested.connect(_show_demo)
+	view.idle_timeout.connect(_show_demo)
 
 
 func _show_vault() -> void:
@@ -62,7 +62,7 @@ func _show_vault() -> void:
 	current_view = view
 	add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	view.bind(catalog, progression, true)
+	view.bind(catalog, progression, true, save_store)
 	view.level_selected.connect(_open_level)
 	view.back_requested.connect(_show_level_select)
 
@@ -82,11 +82,13 @@ func _open_level(level_id: String) -> void:
 	scene.run_finished.connect(_on_run_finished.bind(level_id))
 	scene.next_level_requested.connect(_open_level)
 	scene.level_select_requested.connect(_show_level_select)
+	scene.vault_screen_requested.connect(_show_vault)
 
 
 func _show_demo() -> void:
-	## Solver-driven attract/demo mode: plays tutorial-01 using the exact
-	## witness with no save/progress/score writes; player can exit at any time.
+	## Solver-driven attract/auto-play mode triggered by level-select idleness:
+	## plays tutorial-01 using the exact witness with no save/progress/score
+	## writes; player can exit at any time via Android Back/restart/settings.
 	if catalog == null:
 		return
 	var demo_id: String = "tutorial-01"
@@ -106,6 +108,7 @@ func _show_demo() -> void:
 	add_child(scene)
 	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scene.level_select_requested.connect(_show_level_select)
+	scene.vault_screen_requested.connect(_show_vault)
 
 
 func _on_run_finished(outcome: int, level_id: String) -> void:

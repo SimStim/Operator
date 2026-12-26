@@ -7,7 +7,7 @@ extends RefCounted
 
 const SAVE_VERSION: int = 1
 const DEFAULT_PATH: String = "user://save.json"
-const SETTING_KEYS: Array[String] = ["sound", "music"]
+const SETTING_KEYS: Array[String] = ["sound", "music", "autoPlay"]
 
 var path: String = DEFAULT_PATH
 var timestamp_provider: Callable = Callable()
@@ -53,7 +53,7 @@ func ensure_loaded() -> void:
 func _clean_data() -> Dictionary:
 	return {
 		"saveVersion": SAVE_VERSION,
-		"settings": {"sound": true, "music": true},
+		"settings": {"sound": true, "music": true, "autoPlay": true},
 		"levels": {},
 	}
 

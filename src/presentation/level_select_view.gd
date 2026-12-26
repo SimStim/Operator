@@ -5,34 +5,117 @@ extends Control
 ## carries skip/archive meaning. App-layer progression only.
 
 const Palette = preload("res://src/themes/default_palette.gd")
+const OverlayView = preload("res://src/presentation/overlay_view.gd")
+const UI = preload("res://src/presentation/ui_state.gd")
+
+const AUTO_PLAY_IDLE_SECONDS: float = 5.0
 
 signal level_selected(level_id: String)
 signal vault_requested
 signal back_requested
-signal demo_requested
+signal idle_timeout
 
 var catalog: RefCounted = null
 var progression: RefCounted = null
+var save_store: RefCounted = null
 var vault_mode: bool = false
+var settings_open: bool = false
+var settings_overlay: Control = null
+var idle_timeout_seconds: float = AUTO_PLAY_IDLE_SECONDS
 var scroll_offset: float = 0.0
+var _idle_elapsed: float = 0.0
 var _entries: Array = []
 var _pointer_down: bool = false
 var _pointer_dragged: bool = false
 var _pointer_start: Vector2 = Vector2.ZERO
 var _pointer_scroll_start: float = 0.0
+var _android_back_guard_until_ms: int = 0
+var _app_paused: bool = false
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
-	set_process(false)
+	set_process(true)
+	settings_overlay = OverlayView.new()
+	settings_overlay.modal_hud_enabled = false
+	add_child(settings_overlay)
+	settings_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_overlay.visible = false
+	settings_overlay.set_mode(UI.SETTINGS)
 
 
-func bind(p_catalog: RefCounted, p_progression: RefCounted, p_vault_mode: bool = false) -> void:
+func bind(p_catalog: RefCounted, p_progression: RefCounted, p_vault_mode: bool = false, p_save_store: RefCounted = null) -> void:
 	catalog = p_catalog
 	progression = p_progression
+	save_store = p_save_store
 	vault_mode = p_vault_mode
+	settings_open = false
+	if settings_overlay != null:
+		settings_overlay.visible = false
+	_idle_elapsed = 0.0
+	_sync_settings_overlay()
 	refresh_entries()
+
+
+func _reset_idle() -> void:
+	_idle_elapsed = 0.0
+
+
+func _process(delta: float) -> void:
+	if vault_mode or settings_open or _app_paused:
+		_idle_elapsed = 0.0
+		return
+	if save_store != null and not bool(save_store.get_settings().get("autoPlay", true)):
+		_idle_elapsed = 0.0
+		return
+	if idle_timeout_seconds <= 0.0:
+		return
+	_idle_elapsed += maxf(delta, 0.0)
+	if _idle_elapsed >= idle_timeout_seconds:
+		_idle_elapsed = 0.0
+		idle_timeout.emit()
+
+
+func _sync_settings_overlay() -> void:
+	if settings_overlay == null:
+		return
+	var s: Dictionary = save_store.get_settings() if save_store != null else {}
+	settings_overlay.set_settings(
+		bool(s.get("sound", true)),
+		bool(s.get("music", true)),
+		bool(s.get("autoPlay", true))
+	)
+	settings_overlay.set_mode(UI.SETTINGS)
+	settings_overlay.queue_redraw()
+
+
+func _open_settings() -> void:
+	settings_open = true
+	_reset_idle()
+	if settings_overlay != null:
+		_sync_settings_overlay()
+		settings_overlay.visible = true
+		settings_overlay.queue_redraw()
+	queue_redraw()
+
+
+func _close_settings() -> void:
+	settings_open = false
+	_reset_idle()
+	if settings_overlay != null:
+		settings_overlay.visible = false
+	queue_redraw()
+
+
+func _toggle_setting(key: String) -> void:
+	if not settings_open or save_store == null:
+		return
+	var current: Dictionary = save_store.get_settings()
+	save_store.set_setting(key, not bool(current.get(key, true)))
+	_reset_idle()
+	_sync_settings_overlay()
+	queue_redraw()
 
 
 func refresh_entries() -> void:
@@ -91,32 +174,35 @@ func _metrics() -> Dictionary:
 	}
 
 
-func _header_back_center() -> Vector2:
+func _header_center_y() -> float:
 	var m: Dictionary = _metrics()
-	var r: float = float(m["hud_radius"])
-	return Vector2(float(m["margin"]) + r, float(m["top_bar"]) * 0.5)
+	return float(m["top_bar"]) * 0.5
 
 
 func _header_vault_center() -> Vector2:
+	## Persistent top-left Vault button (same position in every view).
 	var m: Dictionary = _metrics()
 	var r: float = float(m["hud_radius"])
-	return Vector2(float(m["w"]) - float(m["margin"]) - r * 1.35, float(m["top_bar"]) * 0.5)
+	return Vector2(float(m["margin"]) + r, _header_center_y())
 
 
 func _header_vault_radius() -> float:
 	var m: Dictionary = _metrics()
-	return float(m["hud_radius"]) * 1.25
+	return float(m["hud_radius"])
 
 
-func _header_demo_center() -> Vector2:
+func _header_levels_center() -> Vector2:
+	## Persistent Choose Level button next to the top-left Vault.
 	var m: Dictionary = _metrics()
 	var r: float = float(m["hud_radius"])
-	return Vector2(float(m["w"]) - float(m["margin"]) - r * 4.2, float(m["top_bar"]) * 0.5)
+	return Vector2(float(m["margin"]) + r * 3.0 + float(m["gap"]) * 0.5, _header_center_y())
 
 
-func _header_demo_radius() -> float:
+func _header_settings_center() -> Vector2:
+	## Persistent top-right Settings button (same position in every view).
 	var m: Dictionary = _metrics()
-	return float(m["hud_radius"])
+	var r: float = float(m["hud_radius"])
+	return Vector2(float(m["w"]) - float(m["margin"]) - r, _header_center_y())
 
 
 func card_rect_for_index(index: int) -> Rect2:
@@ -142,28 +228,29 @@ func _card_index_at(pos: Vector2) -> int:
 
 
 func button_at(pos: Vector2) -> String:
+	if settings_open and settings_overlay != null:
+		return settings_overlay.button_at(pos)
 	var m: Dictionary = _metrics()
 	var r: float = float(m["hud_radius"])
-	if vault_mode:
-		var back_rect := Rect2(_header_back_center() - Vector2(r * 1.2, r * 1.2), Vector2(r * 1.2, r * 1.2) * 2.0)
-		if back_rect.has_point(pos):
-			return "back"
-	else:
-		var vr: float = _header_vault_radius()
-		var vault_rect := Rect2(_header_vault_center() - Vector2(vr * 1.15, vr * 1.15), Vector2(vr * 1.15, vr * 1.15) * 2.0)
-		if vault_rect.has_point(pos):
-			return "vault"
-		var dr: float = _header_demo_radius()
-		var demo_rect := Rect2(_header_demo_center() - Vector2(dr * 1.15, dr * 1.15), Vector2(dr * 1.15, dr * 1.15) * 2.0)
-		if demo_rect.has_point(pos):
-			return "demo"
+	if _hud_square_rect(_header_settings_center(), r * 1.15).has_point(pos):
+		return "settings"
+	var vr: float = _header_vault_radius()
+	if _hud_square_rect(_header_vault_center(), vr * 1.15).has_point(pos):
+		return "vault"
+	if _hud_square_rect(_header_levels_center(), r * 1.15).has_point(pos):
+		return "levels"
 	var idx: int = _card_index_at(pos)
 	if idx >= 0:
 		return "level:" + str(_entries[idx]["id"])
 	return ""
 
 
+func _hud_square_rect(center: Vector2, half: float) -> Rect2:
+	return Rect2(center - Vector2(half, half), Vector2(half, half) * 2.0)
+
+
 func _begin_scroll_press(pos: Vector2) -> void:
+	_reset_idle()
 	_pointer_down = true
 	_pointer_dragged = false
 	_pointer_start = pos
@@ -189,9 +276,36 @@ func _end_scroll_press(pos: Vector2) -> void:
 		_handle_pointer(pos)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# Godot/Android can deliver the back request more than once per press.
+		if OS.get_name() == "Android":
+			var now_ms: int = Time.get_ticks_msec()
+			if now_ms < _android_back_guard_until_ms:
+				return
+			_android_back_guard_until_ms = now_ms + 180
+		if settings_open:
+			_close_settings()
+		elif vault_mode:
+			back_requested.emit()
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		_app_paused = true
+		_reset_idle()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_app_paused = false
+		_reset_idle()
+
+
 func _input(event: InputEvent) -> void:
+	_reset_idle()
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
+		if settings_open:
+			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+				_handle_pointer(mb.position)
+			if is_inside_tree() and get_viewport() != null:
+				get_viewport().set_input_as_handled()
+			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			set_scroll_offset(scroll_offset - float(_metrics()["card_h"]) * 0.85)
 			if is_inside_tree() and get_viewport() != null:
@@ -209,10 +323,16 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
-		if _pointer_down and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		if not settings_open and _pointer_down and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 			_update_scroll_drag(mm.position)
 	elif event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event
+		if settings_open:
+			if st.pressed:
+				_handle_pointer(st.position)
+			if is_inside_tree() and get_viewport() != null:
+				get_viewport().set_input_as_handled()
+			return
 		if st.pressed:
 			_begin_scroll_press(st.position)
 		else:
@@ -221,28 +341,54 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		var sd: InputEventScreenDrag = event
-		_update_scroll_drag(sd.position)
+		if not settings_open:
+			_update_scroll_drag(sd.position)
 	elif event is InputEventKey:
+		# Android back arrives as NOTIFICATION_WM_GO_BACK_REQUEST; avoid
+		# handling it a second time as a desktop Escape key.
+		if OS.get_name() == "Android":
+			return
 		var key: InputEventKey = event
 		if key.pressed and not key.echo and (key.keycode == KEY_ESCAPE or key.is_action_pressed("ui_cancel")):
-			if vault_mode:
+			if settings_open:
+				_close_settings()
+			elif vault_mode:
 				back_requested.emit()
 			if is_inside_tree() and get_viewport() != null:
 				get_viewport().set_input_as_handled()
 
 
 func _handle_pointer(pos: Vector2) -> void:
-	if vault_mode:
-		if button_at(pos) == "back":
+	_reset_idle()
+	if settings_open and settings_overlay != null:
+		var sbtn: String = settings_overlay.button_at(pos)
+		match sbtn:
+			"settings_sound":
+				_toggle_setting("sound")
+			"settings_music":
+				_toggle_setting("music")
+			"settings_auto_play":
+				_toggle_setting("autoPlay")
+			"settings_close":
+				_close_settings()
+		return
+	var button: String = button_at(pos)
+	if button == "settings":
+		_open_settings()
+		return
+	if button == "levels":
+		if vault_mode:
 			back_requested.emit()
-			return
-	else:
-		if button_at(pos) == "vault":
+		else:
+			set_scroll_offset(0.0)
+		return
+	if button == "vault":
+		if vault_mode:
+			refresh_entries()
+			set_scroll_offset(0.0)
+		else:
 			vault_requested.emit()
-			return
-		if button_at(pos) == "demo":
-			demo_requested.emit()
-			return
+		return
 	var idx: int = _card_index_at(pos)
 	if idx < 0:
 		return
@@ -265,13 +411,10 @@ func _draw() -> void:
 	# Header drawn above scrolled cards.
 	var header_rect := Rect2(0.0, 0.0, size.x, float(m["grid_y"]) - float(m["gap"]) * 0.3)
 	draw_rect(header_rect, Palette.BACKGROUND, true)
-	if vault_mode:
-		_draw_header_button(_header_back_center(), float(m["hud_radius"]), "back", 1.0)
-		_draw_vault_emblem(Vector2(float(m["w"]) - float(m["margin"]) - float(m["hud_radius"]) * 1.35, float(m["top_bar"]) * 0.5), float(m["hud_radius"]) * 1.15, 1.0)
-	else:
-		_draw_demo_button(_header_demo_center(), _header_demo_radius())
-		var count: int = progression.vault_count() if progression != null else 0
-		_draw_vault_button(_header_vault_center(), _header_vault_radius(), count)
+	var count: int = progression.vault_count() if progression != null else 0
+	_draw_vault_button(_header_vault_center(), _header_vault_radius(), count)
+	_draw_levels_button(_header_levels_center(), float(m["hud_radius"]))
+	_draw_settings_button(_header_settings_center(), float(m["hud_radius"]))
 	if _entries.is_empty():
 		_draw_empty_state()
 	_draw_scrollbar(m)
@@ -292,40 +435,40 @@ func _draw_scrollbar(m: Dictionary) -> void:
 	draw_rect(Rect2(size.x - 8.0, thumb_y, 5.0, thumb_h), Color(Palette.NEUTRAL_MID, 0.75), true)
 
 
-func _draw_header_button(center: Vector2, radius: float, icon_name: String, alpha: float) -> void:
-	var rect := Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
-	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95 * alpha), Color(Palette.BORDER, alpha), int(radius * 0.45), 2)
-	var color: Color = Color(Palette.WHITE, alpha)
-	var r: float = radius * 0.48
-	var w: float = max(2.5, r * 0.24)
-	if icon_name == "back":
-		draw_line(center + Vector2(-r * 0.35, 0.0), center + Vector2(r * 0.72, 0.0), color, w, true)
-		draw_polyline(PackedVector2Array([
-			center + Vector2(-r * 0.72, 0.0),
-			center + Vector2(-r * 0.10, -r * 0.62),
-		]), color, w, true)
-		draw_polyline(PackedVector2Array([
-			center + Vector2(-r * 0.72, 0.0),
-			center + Vector2(-r * 0.10, r * 0.62),
-		]), color, w, true)
-
-
-func _draw_demo_button(center: Vector2, radius: float) -> void:
+func _draw_levels_button(center: Vector2, radius: float) -> void:
 	var rect := Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
 	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95), Palette.BORDER, int(radius * 0.45), 2)
-	var r: float = radius * 0.46
-	draw_colored_polygon(PackedVector2Array([
-		center + Vector2(-r * 0.62, -r * 0.82),
-		center + Vector2(-r * 0.62, r * 0.82),
-		center + Vector2(r * 0.86, 0.0),
-	]), Palette.WHITE)
+	var r: float = radius * 0.48
+	var s: float = r * 0.52
+	var off: float = r * 0.56
+	for ix in range(-1, 2, 2):
+		for iy in range(-1, 2, 2):
+			var cc: Vector2 = center + Vector2(float(ix) * off, float(iy) * off)
+			draw_rect(Rect2(cc - Vector2(s, s) * 0.5, Vector2(s, s)), Palette.WHITE, true)
+
+
+func _draw_settings_button(center: Vector2, radius: float) -> void:
+	var rect := Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
+	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95), Palette.BORDER, int(radius * 0.45), 2)
+	var color: Color = Palette.WHITE
+	var r: float = radius * 0.48
+	var w: float = max(2.2, r * 0.18)
+	draw_arc(center, r * 0.44, 0.0, TAU, 20, color, w, true)
+	draw_circle(center, r * 0.16, color)
+	for i in range(8):
+		var ang: float = TAU * float(i) / 8.0
+		var d := Vector2(cos(ang), sin(ang))
+		var perp := Vector2(-d.y, d.x)
+		var inner: Vector2 = center + d * r * 0.54
+		var outer: Vector2 = center + d * r * 0.86
+		draw_line(inner, outer, color, max(2.0, r * 0.22), true)
+		draw_line(outer - perp * w * 0.2, outer + perp * w * 0.2, color, max(2.0, r * 0.22), true)
 
 
 func _draw_vault_button(center: Vector2, radius: float, count: int) -> void:
-	var alpha: float = 1.0 if count > 0 else 0.48
 	var rect := Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
-	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95 * alpha), Color(Palette.BORDER, alpha), int(radius * 0.4), 2)
-	_draw_vault_emblem(center, radius * 0.56, alpha)
+	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95), Palette.BORDER, int(radius * 0.4), 2)
+	_draw_vault_emblem(center, radius * 0.56, 1.0)
 	if count > 0:
 		var badge_c: Vector2 = center + Vector2(radius * 0.70, -radius * 0.70)
 		var badge_r: float = max(9.0, radius * 0.42)

@@ -6,13 +6,17 @@ const Palette = preload("res://src/themes/default_palette.gd")
 const FrankArt = preload("res://src/presentation/frank_art.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 
+const VAULT_WARNING_TEXT: String = "Entering the Vault will forfeit the current level."
+
 var mode: String = UI.READY
 var elapsed_ms: int = 0
 var placeholder_score: int = 0
 var result_breakdown: Dictionary = {}
 var settings_sound: bool = true
 var settings_music: bool = true
+var settings_auto_play: bool = true
 var vault_available: bool = true
+var modal_hud_enabled: bool = true
 var next_available: bool = false
 var demo_mode: bool = false
 var frank_visible: bool = false
@@ -82,9 +86,10 @@ func hide_frank_quip() -> void:
 	queue_redraw()
 
 
-func set_settings(sound_on: bool, music_on: bool) -> void:
+func set_settings(sound_on: bool, music_on: bool, auto_play_on: bool = true) -> void:
 	settings_sound = sound_on
 	settings_music = music_on
+	settings_auto_play = auto_play_on
 	queue_redraw()
 
 
@@ -111,36 +116,41 @@ func _metrics() -> Dictionary:
 	}
 
 
-func _hud_slot_center(slot: int) -> Vector2:
-	## Four evenly spaced HUD slots: back, settings, Vault, Restart.
-	## Call Frank is the interactive billboard in the queue area.
+func _hud_center_y() -> float:
 	var m: Dictionary = _metrics()
-	var r: float = float(m["hud_radius"])
-	var left: float = float(m["margin"]) + r
-	var right: float = float(m["w"]) - float(m["margin"]) - r
-	var x: float = left + (right - left) * float(clampi(slot, 0, 3)) / 3.0
-	return Vector2(x, float(m["top_bar"]) * 0.5)
-
-
-func _hud_back_center() -> Vector2:
-	return _hud_slot_center(0)
-
-
-func _hud_settings_center() -> Vector2:
-	return _hud_slot_center(1)
+	return float(m["top_bar"]) * 0.5
 
 
 func _hud_vault_center() -> Vector2:
-	return _hud_slot_center(2)
+	## Persistent top-left Vault button (same position in every view).
+	var m: Dictionary = _metrics()
+	var r: float = float(m["hud_radius"])
+	return Vector2(float(m["margin"]) + r, _hud_center_y())
+
+
+func _hud_levels_center() -> Vector2:
+	## Persistent top-left Choose Level button next to the Vault.
+	var m: Dictionary = _metrics()
+	var r: float = float(m["hud_radius"])
+	return Vector2(float(m["margin"]) + r * 3.0 + float(m["gap"]) * 0.5, _hud_center_y())
 
 
 func _hud_restart_center() -> Vector2:
-	return _hud_slot_center(3)
+	## Persistent top-centre Restart button in the level view.
+	var m: Dictionary = _metrics()
+	return Vector2(float(m["w"]) * 0.5, _hud_center_y())
+
+
+func _hud_settings_center() -> Vector2:
+	## Persistent top-right Settings button (same position in every view).
+	var m: Dictionary = _metrics()
+	var r: float = float(m["hud_radius"])
+	return Vector2(float(m["w"]) - float(m["margin"]) - r, _hud_center_y())
 
 
 func _hud_vault_radius() -> float:
 	var m: Dictionary = _metrics()
-	return float(m["hud_radius"]) * 1.25
+	return float(m["hud_radius"])
 
 
 func _vault_door_center() -> Vector2:
@@ -163,14 +173,6 @@ func _win_next_center(panel: Rect2) -> Vector2:
 func _win_next_radius(panel: Rect2) -> float:
 	var layout: Dictionary = _panel_button_layout(panel)
 	return float(layout["radius"]) * 0.78
-
-
-func _fail_vault_center(panel: Rect2) -> Vector2:
-	return _win_next_center(panel)
-
-
-func _fail_vault_radius(panel: Rect2) -> float:
-	return _win_next_radius(panel)
 
 
 func _menu_settings_center() -> Vector2:
@@ -198,17 +200,30 @@ func _settings_toggle_radius() -> float:
 
 func _settings_sound_center() -> Vector2:
 	var panel: Rect2 = _settings_panel_rect()
-	return Vector2(panel.position.x + panel.size.x * 0.32, panel.position.y + panel.size.y * 0.42)
+	return Vector2(panel.position.x + panel.size.x * 0.22, panel.position.y + panel.size.y * 0.42)
 
 
 func _settings_music_center() -> Vector2:
 	var panel: Rect2 = _settings_panel_rect()
-	return Vector2(panel.position.x + panel.size.x * 0.68, panel.position.y + panel.size.y * 0.42)
+	return Vector2(panel.position.x + panel.size.x * 0.50, panel.position.y + panel.size.y * 0.42)
+
+
+func _settings_auto_play_center() -> Vector2:
+	var panel: Rect2 = _settings_panel_rect()
+	return Vector2(panel.position.x + panel.size.x * 0.78, panel.position.y + panel.size.y * 0.42)
 
 
 func _settings_close_center() -> Vector2:
 	var panel: Rect2 = _settings_panel_rect()
 	return Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.80)
+
+
+func _settings_close_rect() -> Rect2:
+	var panel: Rect2 = _settings_panel_rect()
+	var c: Vector2 = _settings_close_center()
+	var half_w: float = clampf(panel.size.x * 0.20, 70.0, 150.0)
+	var half_h: float = clampf(min(panel.size.x, panel.size.y) * 0.10, 22.0, 34.0)
+	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
 
 
 func _fail_panel_rect() -> Rect2:
@@ -218,7 +233,7 @@ func _fail_panel_rect() -> Rect2:
 	var margin: float = float(m["margin"])
 	var top_bar: float = float(m["top_bar"])
 	var panel_w: float = w - 2.0 * (margin + w * 0.04)
-	var panel_h: float = h * 0.215 - 8.0
+	var panel_h: float = h * 0.16 - 4.0
 	return Rect2(margin + w * 0.04, top_bar + margin * 0.25 + 4.0, panel_w, panel_h)
 
 
@@ -235,17 +250,34 @@ func _confirm_panel_rect() -> Rect2:
 	var m: Dictionary = _metrics()
 	var w: float = float(m["w"])
 	var h: float = float(m["h"])
-	var panel_w: float = w * 0.76
+	var panel_w: float = w * 0.78
 	var panel_h: float = h * 0.30
+	return Rect2((w - panel_w) * 0.5, (h - panel_h) * 0.5, panel_w, panel_h)
+
+
+func _confirm_vault_panel_rect() -> Rect2:
+	var m: Dictionary = _metrics()
+	var w: float = float(m["w"])
+	var h: float = float(m["h"])
+	var panel_w: float = w * 0.82
+	var panel_h: float = h * 0.34
 	return Rect2((w - panel_w) * 0.5, (h - panel_h) * 0.5, panel_w, panel_h)
 
 
 func _panel_button_layout(panel: Rect2) -> Dictionary:
 	var r: float = clampf(min(panel.size.x, panel.size.y) * 0.17, 20.0, 36.0)
-	var y: float = panel.end.y - panel.size.y * 0.24
-	var left_c := Vector2(panel.position.x + panel.size.x * 0.30, y)
-	var right_c := Vector2(panel.position.x + panel.size.x * 0.70, y)
-	return {"radius": r, "left_center": left_c, "right_center": right_c, "left_rect": _hud_button_rect(left_c, r * 1.25), "right_rect": _hud_button_rect(right_c, r * 1.25)}
+	var y: float = panel.end.y - panel.size.y * 0.22
+	var left_c := Vector2(panel.position.x + panel.size.x * 0.27, y)
+	var right_c := Vector2(panel.position.x + panel.size.x * 0.73, y)
+	var half_w: float = panel.size.x * 0.21
+	var half_h: float = r * 1.05
+	return {
+		"radius": r,
+		"left_center": left_c,
+		"right_center": right_c,
+		"left_rect": Rect2(left_c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0),
+		"right_rect": Rect2(right_c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0),
+	}
 
 
 func _menu_play_center() -> Vector2:
@@ -259,50 +291,55 @@ func _menu_play_radius() -> float:
 func _hud_action_at(pos: Vector2) -> String:
 	var m: Dictionary = _metrics()
 	var r: float = float(m["hud_radius"])
-	if _hud_button_rect(_hud_back_center(), r * 1.2).has_point(pos):
-		return "back"
-	if demo_mode:
-		return ""
+	if _hud_button_rect(_hud_vault_center(), _hud_vault_radius() * 1.2).has_point(pos):
+		return "vault"
+	if _hud_button_rect(_hud_levels_center(), r * 1.2).has_point(pos):
+		return "levels"
 	if _hud_button_rect(_hud_restart_center(), r * 1.2).has_point(pos):
 		return "restart"
 	if _hud_button_rect(_hud_settings_center(), r * 1.2).has_point(pos):
 		return "settings"
-	if vault_available and _hud_button_rect(_hud_vault_center(), _hud_vault_radius() * 1.15).has_point(pos):
-		return "vault"
 	return ""
 
 
 func button_at(pos: Vector2) -> String:
 	match mode:
 		UI.READY, UI.RESOLVING, UI.AUTO_FINISHING:
-			# Top-bar menu buttons stay tappable during cascades/animations.
+			# Top-bar controls stay tappable during cascades/animations.
 			var hud: String = _hud_action_at(pos)
 			if hud != "":
 				return hud
 		UI.WON:
+			var hud_won: String = _hud_action_at(pos)
+			if hud_won != "":
+				return hud_won
 			var win_panel: Rect2 = _win_panel_rect()
-			var layout: Dictionary = _panel_button_layout(win_panel)
-			if (layout["left_rect"] as Rect2).has_point(pos):
-				return "restart"
-			if (layout["right_rect"] as Rect2).has_point(pos):
-				return "back"
 			if next_available and _hud_button_rect(_win_next_center(win_panel), _win_next_radius(win_panel) * 1.2).has_point(pos):
 				return "next"
 		UI.DEADLOCK_LOSS, UI.DOOMED_LOSS:
-			var fail_panel: Rect2 = _fail_panel_rect()
-			var layout2: Dictionary = _panel_button_layout(fail_panel)
-			if (layout2["left_rect"] as Rect2).has_point(pos):
-				return "restart"
-			if (layout2["right_rect"] as Rect2).has_point(pos):
-				return "back"
-			if vault_available and _hud_button_rect(_fail_vault_center(fail_panel), _fail_vault_radius(fail_panel) * 1.2).has_point(pos):
-				return "vault"
+			var hud_fail: String = _hud_action_at(pos)
+			if hud_fail != "":
+				return hud_fail
 		UI.CONFIRM_FORFEIT:
+			if modal_hud_enabled:
+				var hud_mode_confirm: String = _hud_action_at(pos)
+				if hud_mode_confirm != "":
+					return hud_mode_confirm
 			var layout3: Dictionary = _panel_button_layout(_confirm_panel_rect())
 			if (layout3["left_rect"] as Rect2).has_point(pos):
 				return "cancel"
 			if (layout3["right_rect"] as Rect2).has_point(pos):
 				return "forfeit"
+		UI.CONFIRM_VAULT:
+			if modal_hud_enabled:
+				var hud_mode_vault: String = _hud_action_at(pos)
+				if hud_mode_vault != "":
+					return hud_mode_vault
+			var layout4: Dictionary = _panel_button_layout(_confirm_vault_panel_rect())
+			if (layout4["left_rect"] as Rect2).has_point(pos):
+				return "cancel_vault"
+			if (layout4["right_rect"] as Rect2).has_point(pos):
+				return "confirm_vault"
 		UI.MENU:
 			var m2: Dictionary = _metrics()
 			var hr: float = float(m2["hud_radius"])
@@ -313,13 +350,18 @@ func button_at(pos: Vector2) -> String:
 			if Rect2(c - Vector2(r2, r2), Vector2(r2, r2) * 2.0).has_point(pos):
 				return "play"
 		UI.SETTINGS:
+			if modal_hud_enabled:
+				var hud_mode_settings: String = _hud_action_at(pos)
+				if hud_mode_settings != "":
+					return hud_mode_settings
 			var toggle_r: float = _settings_toggle_radius() * 1.25
-			var close_r: float = clampf(toggle_r * 0.75, 18.0, 32.0)
 			if _hud_button_rect(_settings_sound_center(), toggle_r).has_point(pos):
 				return "settings_sound"
 			if _hud_button_rect(_settings_music_center(), toggle_r).has_point(pos):
 				return "settings_music"
-			if _hud_button_rect(_settings_close_center(), close_r).has_point(pos):
+			if _hud_button_rect(_settings_auto_play_center(), toggle_r).has_point(pos):
+				return "settings_auto_play"
+			if _settings_close_rect().has_point(pos):
 				return "settings_close"
 	return ""
 
@@ -337,12 +379,22 @@ func _draw() -> void:
 			_draw_hud(true)
 		UI.WON:
 			_draw_win()
+			_draw_hud(true)
 		UI.DEADLOCK_LOSS, UI.DOOMED_LOSS:
 			_draw_fail(mode == UI.DEADLOCK_LOSS)
+			_draw_hud(true)
 		UI.CONFIRM_FORFEIT:
 			_draw_confirm()
+			if modal_hud_enabled:
+				_draw_hud(true)
+		UI.CONFIRM_VAULT:
+			_draw_confirm_vault()
+			if modal_hud_enabled:
+				_draw_hud(true)
 		UI.SETTINGS:
 			_draw_settings()
+			if modal_hud_enabled:
+				_draw_hud(true)
 		UI.VAULTING:
 			_draw_vaulting()
 
@@ -361,45 +413,70 @@ func _draw_hud(active: bool) -> void:
 	var m: Dictionary = _metrics()
 	var r: float = float(m["hud_radius"])
 	var alpha: float = 1.0 if active else 0.28
-	if demo_mode:
-		_draw_icon_button(_hud_back_center(), r, "back", 1.0)
-		var c: Vector2 = Vector2(float(m["w"]) * 0.5, float(m["top_bar"]) * 0.5)
-		_draw_play_icon(c + Vector2(r * 0.10, 0.0), r * 0.55, Color(Palette.WHITE, 0.55))
-		return
-	_draw_icon_button(_hud_back_center(), r, "back", alpha)
-	_draw_icon_button(_hud_settings_center(), r, "settings", alpha)
-	_draw_vault_button(_hud_vault_center(), _hud_vault_radius(), alpha, vault_available)
+	_draw_vault_button(_hud_vault_center(), _hud_vault_radius(), alpha, true)
+	_draw_icon_button(_hud_levels_center(), r, "levels", alpha)
 	_draw_icon_button(_hud_restart_center(), r, "restart", alpha)
+	_draw_icon_button(_hud_settings_center(), r, "settings", alpha)
 
 
 func _draw_fail(is_deadlock: bool) -> void:
 	var panel: Rect2 = _fail_panel_rect()
 	_draw_box(panel, Color(Palette.PANEL, 0.97), Palette.WHITE, 16, 3)
-	var icon_center := Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.32)
-	var icon_r: float = min(panel.size.y * 0.17, panel.size.x * 0.10)
+	var icon_center: Vector2 = panel.get_center()
+	var icon_r: float = min(panel.size.y * 0.32, panel.size.x * 0.08)
 	if is_deadlock:
 		_draw_deadlock_icon(icon_center, icon_r, Palette.WHITE)
 	else:
 		_draw_doom_icon(icon_center, icon_r, Palette.WHITE)
-	var layout: Dictionary = _panel_button_layout(panel)
-	var r: float = float(layout["radius"])
-	# Restart (left), Vault (center when available) and Back (right).
-	_draw_icon_button(layout["left_center"], r, "restart", 1.0)
-	if vault_available:
-		_draw_vault_button(_fail_vault_center(panel), _fail_vault_radius(panel), 1.0, true)
-	_draw_icon_button(layout["right_center"], r, "back", 1.0)
 
 
 func _draw_confirm() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55), true)
 	var panel: Rect2 = _confirm_panel_rect()
 	_draw_box(panel, Palette.PANEL, Palette.WHITE, 18, 3)
-	var icon_center := Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.30)
-	_draw_warning_icon(icon_center, min(panel.size.y * 0.13, panel.size.x * 0.08), Palette.WHITE)
+	var icon_center := Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.27)
+	_draw_warning_icon(icon_center, min(panel.size.y * 0.12, panel.size.x * 0.07), Palette.WHITE)
+	_draw_centered_panel_text("Leave level?", Rect2(panel.position.x + panel.size.x * 0.08, panel.position.y, panel.size.x * 0.84, panel.size.y), panel.position.y + panel.size.y * 0.50, 30)
 	var layout: Dictionary = _panel_button_layout(panel)
-	var r: float = float(layout["radius"])
-	_draw_icon_button(layout["left_center"], r, "back", 1.0)
-	_draw_icon_button(layout["right_center"], r, "forfeit", 1.0)
+	_draw_text_button(layout["left_rect"], "Cancel")
+	_draw_text_button(layout["right_rect"], "Forfeit")
+
+
+func _draw_confirm_vault() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55), true)
+	var panel: Rect2 = _confirm_vault_panel_rect()
+	_draw_box(panel, Palette.PANEL, Palette.WHITE, 18, 3)
+	var icon_center := Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.24)
+	_draw_vault_icon(icon_center, min(panel.size.y * 0.11, panel.size.x * 0.06), Palette.WHITE, 0.0)
+	var font: Font = ThemeDB.fallback_font
+	if font != null:
+		var font_size: int = int(clampf(panel.size.x * 0.045, 16.0, 28.0))
+		var text: String = VAULT_WARNING_TEXT
+		draw_multiline_string(font,
+			Vector2(panel.position.x + panel.size.x * 0.12, panel.position.y + panel.size.y * 0.46),
+			text, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x * 0.76, font_size, 2, Palette.WHITE)
+	var layout: Dictionary = _panel_button_layout(panel)
+	_draw_text_button(layout["left_rect"], "Cancel")
+	_draw_text_button(layout["right_rect"], "Enter Vault")
+
+
+func _draw_centered_panel_text(text: String, area: Rect2, y: float, font_size: int) -> void:
+	var font: Font = ThemeDB.fallback_font
+	if font == null:
+		return
+	draw_string(font, Vector2(area.position.x, y),
+		text, HORIZONTAL_ALIGNMENT_CENTER, area.size.x, font_size, Palette.WHITE)
+
+
+func _draw_text_button(rect: Rect2, label: String) -> void:
+	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.98), Palette.BORDER, int(clampf(rect.size.y * 0.28, 10.0, 24.0)), 2)
+	var font: Font = ThemeDB.fallback_font
+	if font == null:
+		return
+	var font_size: int = int(clampf(rect.size.y * 0.48, 14.0, 30.0))
+	var text_size: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	draw_string(font, Vector2(rect.get_center().x - text_size.x * 0.5, rect.get_center().y + text_size.y * 0.32),
+		label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.WHITE)
 
 
 func _draw_win() -> void:
@@ -441,9 +518,8 @@ func _draw_win() -> void:
 	if font != null:
 		draw_string(font, Vector2(star_x + star_r * 1.35, total_y + total_font * 0.35), total_text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, total_font, text_color)
-	# Icon/number score breakdown rows.
+	# Icon/number score breakdown rows (time penalty only; elapsed seconds omitted).
 	var rows: Array = [
-		{"icon": "clock", "value": "%.1f" % (float(int(bd.get("elapsedMs", elapsed_ms))) / 1000.0)},
 		{"icon": "base", "value": str(int(bd.get("baseScore", 0)))},
 		{"icon": "timeloss", "value": str(int(bd.get("timeLoss", 0)))},
 		{"icon": "clean", "value": str(int(bd.get("cleanScore", 0)))},
@@ -465,18 +541,12 @@ func _draw_win() -> void:
 				value_text = "-" + value_text
 			draw_string(font, Vector2(panel.position.x + panel.size.x * 0.35, row_y + row_font * 0.34), value_text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, row_font, text_color)
-	var layout: Dictionary = _panel_button_layout(panel)
-	var r: float = float(layout["radius"])
-	_draw_icon_button(layout["left_center"], r, "restart", 1.0)
-	_draw_icon_button(layout["right_center"], r, "back", 1.0)
 	if next_available:
 		_draw_icon_button(_win_next_center(panel), _win_next_radius(panel), "next", 1.0)
 
 
 func _draw_breakdown_icon(c: Vector2, r: float, kind: String, color: Color) -> void:
 	match kind:
-		"clock":
-			_draw_clock_icon(c, r, color)
 		"base":
 			# Medal / target icon for base score.
 			var w: float = max(2.0, r * 0.20)
@@ -541,8 +611,8 @@ func _draw_vaulting() -> void:
 	_draw_vault_icon(c, r, Palette.WHITE, vault_progress)
 
 
-func _draw_vault_button(center: Vector2, radius: float, alpha: float, available: bool) -> void:
-	var effective_alpha: float = alpha if available else alpha * 0.35
+func _draw_vault_button(center: Vector2, radius: float, alpha: float, _available: bool) -> void:
+	var effective_alpha: float = alpha
 	var rect: Rect2 = Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
 	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95 * effective_alpha), Color(Palette.BORDER, effective_alpha), int(radius * 0.40), 2)
 	_draw_vault_icon(center, radius * 0.56, Color(Palette.WHITE, effective_alpha), 0.0)
@@ -575,8 +645,13 @@ func _draw_settings() -> void:
 	var tr: float = _settings_toggle_radius()
 	_draw_toggle_button(_settings_sound_center(), tr, "sound", settings_sound)
 	_draw_toggle_button(_settings_music_center(), tr, "music", settings_music)
-	var cr: float = clampf(tr * 0.75, 18.0, 32.0)
-	_draw_icon_button(_settings_close_center(), cr, "back", 1.0)
+	_draw_toggle_button(_settings_auto_play_center(), tr, "auto", settings_auto_play)
+	var label_y: float = _settings_sound_center().y + tr + 30.0
+	_draw_centered_panel_text("Sound", Rect2(panel.position.x + panel.size.x * 0.04, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, 22)
+	_draw_centered_panel_text("Music", Rect2(panel.position.x + panel.size.x * 0.32, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, 22)
+	_draw_centered_panel_text("Auto Play", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, 20)
+	_draw_centered_panel_text("on Idle", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y + 21.0, 15)
+	_draw_text_button(_settings_close_rect(), "Close")
 
 
 func _draw_toggle_button(center: Vector2, radius: float, icon_name: String, active: bool) -> void:
@@ -587,6 +662,15 @@ func _draw_toggle_button(center: Vector2, radius: float, icon_name: String, acti
 	var color: Color = Palette.WHITE if active else Color(Palette.WHITE, 0.55)
 	if icon_name == "sound":
 		_draw_speaker_icon(center, radius * 0.50, color)
+	elif icon_name == "auto":
+		var font: Font = ThemeDB.fallback_font
+		if font != null:
+			var text: String = "ON" if active else "OFF"
+			var font_size: int = int(max(12.0, radius * 0.52))
+			var ts: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+			draw_string(font, center + Vector2(-ts.x * 0.5, font_size * 0.34), text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+		return
 	else:
 		_draw_music_icon(center, radius * 0.50, color)
 	if not active:
@@ -607,6 +691,8 @@ func _draw_icon_button(center: Vector2, radius: float, icon_name: String, alpha:
 			_draw_forfeit_icon(center, radius * 0.48, color)
 		"settings":
 			_draw_gear_icon(center, radius * 0.48, color)
+		"levels":
+			_draw_levels_icon(center, radius * 0.48, color)
 		"next":
 			_draw_next_icon(center, radius * 0.48, color)
 
@@ -687,6 +773,16 @@ func _draw_gear_icon(c: Vector2, r: float, color: Color) -> void:
 		var outer: Vector2 = c + d * r * 0.86
 		draw_line(inner, outer, color, max(2.0, r * 0.22), true)
 		draw_line(outer - perp * w * 0.2, outer + perp * w * 0.2, color, max(2.0, r * 0.22), true)
+
+
+func _draw_levels_icon(c: Vector2, r: float, color: Color) -> void:
+	# 2x2 level/card grid icon.
+	var s: float = r * 0.52
+	var off: float = r * 0.56
+	for ix in range(-1, 2, 2):
+		for iy in range(-1, 2, 2):
+			var cc: Vector2 = c + Vector2(float(ix) * off, float(iy) * off)
+			draw_rect(Rect2(cc - Vector2(s, s) * 0.5, Vector2(s, s)), color, true)
 
 
 func _draw_speaker_icon(c: Vector2, r: float, color: Color) -> void:

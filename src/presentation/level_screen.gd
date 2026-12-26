@@ -31,6 +31,7 @@ signal sequence_finished
 signal run_finished(outcome: int)
 signal next_level_requested(level_id: String)
 signal level_select_requested
+signal vault_screen_requested
 signal level_vaulted(level_id: String)
 
 var level_path: String = DEFAULT_LEVEL_PATH
@@ -41,7 +42,11 @@ var timer_clock: Callable = Callable()
 var last_feedback_kind: String = ""
 var demo_mode: bool = false
 var demo_loop: bool = true
+var auto_play_idle_seconds: float = 5.0
 var _demo_internal_call: bool = false
+var _auto_play_active: bool = false
+var _demo_playback_serial: int = 0
+var _demo_idle_elapsed: float = 0.0
 const PASS_WAVE_SECONDS: float = 0.16
 const BOARDING_FLIGHT_SECONDS: float = 0.24
 const REFILL_FLIGHT_SECONDS: float = 0.16
@@ -114,8 +119,11 @@ var _visual_queues_remaining: Array = []
 var _feedback_busy: bool = false
 var _preconfirm_mode: String = ""
 var _confirm_timer_was_running: bool = false
+var _prevault_mode: String = ""
+var _vault_timer_was_running: bool = false
 var _app_paused: bool = false
 var _paused_by_background: bool = false
+var _android_back_guard_until_ms: int = 0
 
 
 func _ready() -> void:
@@ -138,7 +146,7 @@ func _ready() -> void:
 	set_process(true)
 	resized.connect(_on_resized)
 	if demo_mode:
-		call_deferred("_start_demo_playback")
+		call_deferred("_start_auto_play")
 	if perf_probe_enabled:
 		set_process(true)
 		print("OPERATOR_PERF ready_ms=%d viewport=%dx%d godot=%s" % [
@@ -149,6 +157,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if demo_mode:
+		_process_demo_idle(delta)
 	if not perf_probe_enabled:
 		return
 	_perf_frames += 1
@@ -209,14 +219,19 @@ func _load_level() -> void:
 	overlay_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if save_store != null:
 		var saved_settings: Dictionary = save_store.get_settings()
-		overlay_view.set_settings(bool(saved_settings.get("sound", true)), bool(saved_settings.get("music", true)))
+		overlay_view.set_settings(
+			bool(saved_settings.get("sound", true)),
+			bool(saved_settings.get("music", true)),
+			bool(saved_settings.get("autoPlay", true))
+		)
 		if audio_service != null:
 			audio_service.configure(bool(saved_settings.get("sound", true)), bool(saved_settings.get("music", true)))
 	_refresh_level_record()
 	overlay_view.demo_mode = demo_mode
 	overlay_view.set_next_available(next_level_id != "" and not demo_mode)
 	if demo_mode:
-		overlay_view.set_vault_available(false)
+		vault_available = true
+		overlay_view.set_vault_available(true)
 
 	mode = UI.READY
 	run_outcome = GameState.OUTCOME_ONGOING
@@ -237,17 +252,23 @@ func _load_level() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# Godot/Android can deliver the back request more than once per press.
+		if OS.get_name() == "Android":
+			var now_ms: int = Time.get_ticks_msec()
+			if now_ms < _android_back_guard_until_ms:
+				return
+			_android_back_guard_until_ms = now_ms + 180
 		_on_back_pressed()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		_app_paused = true
-		if not _paused_by_background and mode != UI.CONFIRM_FORFEIT and mode != UI.SETTINGS and mode != UI.VAULTING and run_timer != null and run_timer.is_running():
+		if not _paused_by_background and mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT and mode != UI.SETTINGS and mode != UI.VAULTING and run_timer != null and run_timer.is_running():
 			run_timer.pause()
 			_paused_by_background = true
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_app_paused = false
 		if _paused_by_background:
 			_paused_by_background = false
-			if mode != UI.CONFIRM_FORFEIT and mode != UI.SETTINGS and mode != UI.VAULTING and run_timer != null and run_timer.is_paused():
+			if mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT and mode != UI.SETTINGS and mode != UI.VAULTING and run_timer != null and run_timer.is_paused():
 				run_timer.resume()
 
 
@@ -265,6 +286,10 @@ func _input(event: InputEvent) -> void:
 			if is_inside_tree() and get_viewport() != null:
 				get_viewport().set_input_as_handled()
 	elif event is InputEventKey:
+		# Android back arrives as NOTIFICATION_WM_GO_BACK_REQUEST; avoid
+		# handling it a second time as a desktop Escape key.
+		if OS.get_name() == "Android":
+			return
 		var key: InputEventKey = event
 		if key.pressed and not key.echo and (key.keycode == KEY_ESCAPE or key.is_action_pressed("ui_cancel")):
 			_on_back_pressed()
@@ -274,11 +299,17 @@ func _input(event: InputEvent) -> void:
 
 func _handle_pointer(pos: Vector2) -> void:
 	if demo_mode:
-		if overlay_view.button_at(pos) == "back":
-			_exit_demo()
+		_demo_idle_elapsed = 0.0
+		if _auto_play_active:
+			# Stop auto-play on any tap, but never swallow the tap: an icon
+			# under the pointer still performs its own action.
+			_stop_auto_play()
+		var demo_button: String = overlay_view.button_at(pos)
+		if demo_button != "":
+			_on_overlay_button(demo_button)
 		return
 	match mode:
-		UI.CONFIRM_FORFEIT, UI.MENU, UI.WON, UI.DEADLOCK_LOSS, UI.DOOMED_LOSS, UI.SETTINGS:
+		UI.CONFIRM_FORFEIT, UI.CONFIRM_VAULT, UI.MENU, UI.WON, UI.DEADLOCK_LOSS, UI.DOOMED_LOSS, UI.SETTINGS:
 			var button: String = overlay_view.button_at(pos)
 			if button != "":
 				_on_overlay_button(button)
@@ -338,40 +369,112 @@ func _vehicle_at(pos: Vector2) -> String:
 
 func _on_overlay_button(button: String) -> void:
 	if demo_mode:
-		if button == "back":
-			_exit_demo()
+		match button:
+			"back", "levels":
+				_exit_demo()
+			"restart":
+				_restart_level()
+			"settings":
+				if mode == UI.SETTINGS:
+					_close_settings()
+				else:
+					_open_settings()
+			"settings_sound":
+				_toggle_setting("sound")
+			"settings_music":
+				_toggle_setting("music")
+			"settings_auto_play":
+				_toggle_setting("autoPlay")
+			"settings_close":
+				_close_settings()
+			"vault":
+				_abort_runtime_animations()
+				demo_mode = false
+				vault_screen_requested.emit()
 		return
 	match button:
 		"back":
 			_on_back_pressed()
+		"levels":
+			_handle_levels_button()
 		"restart", "play":
 			_restart_level()
 		"cancel":
 			_cancel_confirm()
 		"forfeit":
 			_confirm_forfeit()
+		"cancel_vault":
+			_cancel_vault_confirm()
+		"confirm_vault":
+			_confirm_vault()
 		"settings":
-			_open_settings()
+			if mode == UI.SETTINGS:
+				_close_settings()
+			else:
+				_open_settings()
 		"settings_sound":
 			_toggle_setting("sound")
 		"settings_music":
 			_toggle_setting("music")
+		"settings_auto_play":
+			_toggle_setting("autoPlay")
 		"settings_close":
 			_close_settings()
 		"vault":
-			_request_vault()
+			if mode == UI.CONFIRM_VAULT:
+				_cancel_vault_confirm()
+			elif mode == UI.CONFIRM_FORFEIT:
+				_cancel_confirm(false)
+				_open_vault_confirm()
+			elif mode == UI.SETTINGS:
+				_close_settings(false)
+				_open_vault_confirm()
+			else:
+				_open_vault_confirm()
 		"next":
 			_request_next_level()
 
 
-func _on_back_pressed() -> void:
+func _handle_levels_button() -> void:
+	## Top-bar Choose Level button: returns to level select (forfeiting an
+	## active run via the leave-level confirm), matching the current leave
+	## behavior without marking the level vaulted.
 	if demo_mode:
 		_exit_demo()
 		return
+	if mode == UI.VAULTING:
+		return
+	if mode == UI.MENU:
+		level_select_requested.emit()
+		return
+	if mode == UI.CONFIRM_FORFEIT:
+		_cancel_confirm()
+		return
+	if mode == UI.SETTINGS:
+		_close_settings(false)
+		if mode == UI.CONFIRM_FORFEIT:
+			_cancel_confirm(false)
+		elif mode == UI.CONFIRM_VAULT:
+			_cancel_vault_confirm(false)
+	elif mode == UI.CONFIRM_VAULT:
+		_cancel_vault_confirm(false)
+	_on_back_pressed()
+
+
+func _on_back_pressed() -> void:
 	if mode == UI.SETTINGS:
 		_close_settings()
 		return
-	if mode == UI.MENU or mode == UI.CONFIRM_FORFEIT or mode == UI.VAULTING:
+	if demo_mode:
+		_exit_demo()
+		return
+	if mode == UI.CONFIRM_FORFEIT:
+		_cancel_confirm()
+		return
+	if mode == UI.CONFIRM_VAULT:
+		_cancel_vault_confirm()
+		return
+	if mode == UI.MENU or mode == UI.VAULTING:
 		return
 	_preconfirm_mode = mode
 	_confirm_timer_was_running = run_timer.is_running()
@@ -382,7 +485,7 @@ func _on_back_pressed() -> void:
 	overlay_view.set_mode(mode)
 
 
-func _cancel_confirm() -> void:
+func _cancel_confirm(allow_auto: bool = true) -> void:
 	if mode != UI.CONFIRM_FORFEIT:
 		return
 	mode = _preconfirm_mode if _preconfirm_mode != "" else UI.READY
@@ -393,7 +496,8 @@ func _cancel_confirm() -> void:
 	_resume_animations()
 	overlay_view.set_mode(mode)
 	_refresh_overlay_result()
-	_maybe_start_auto_resolution()
+	if allow_auto:
+		_maybe_start_auto_resolution()
 
 
 func _confirm_forfeit() -> void:
@@ -404,6 +508,10 @@ func _confirm_forfeit() -> void:
 	run_timer.stop()
 	_confirm_timer_was_running = false
 	_preconfirm_mode = ""
+	_prevault_mode = ""
+	_vault_timer_was_running = false
+	_pre_settings_mode = ""
+	_settings_timer_was_running = false
 	final_elapsed_ms = 0
 	placeholder_score = 0
 	score_breakdown = {}
@@ -418,22 +526,98 @@ func _confirm_forfeit() -> void:
 	level_select_requested.emit()
 
 
+func _open_vault_confirm() -> void:
+	if demo_mode:
+		return
+	if mode != UI.READY and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING \
+			and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS:
+		return
+	if level == null or state == null:
+		return
+	_prevault_mode = mode
+	_vault_timer_was_running = run_timer.is_running()
+	if _vault_timer_was_running:
+		run_timer.pause()
+	_pause_animations()
+	mode = UI.CONFIRM_VAULT
+	overlay_view.set_mode(mode)
+
+
+func _cancel_vault_confirm(allow_auto: bool = true) -> void:
+	if mode != UI.CONFIRM_VAULT:
+		return
+	mode = _prevault_mode if _prevault_mode != "" else UI.READY
+	if _vault_timer_was_running and run_timer.is_paused():
+		run_timer.resume()
+	_vault_timer_was_running = false
+	_prevault_mode = ""
+	_resume_animations()
+	overlay_view.set_mode(mode)
+	_refresh_overlay_result()
+	if allow_auto:
+		_maybe_start_auto_resolution()
+
+
+func _confirm_vault() -> void:
+	if mode != UI.CONFIRM_VAULT:
+		return
+	mode = _prevault_mode if _prevault_mode != "" else UI.READY
+	_prevault_mode = ""
+	_vault_timer_was_running = false
+	if not vault_available:
+		_exit_solved_level_to_vault_screen()
+		return
+	_request_vault()
+
+
+func _exit_solved_level_to_vault_screen() -> void:
+	## A solved level cannot be vaulted (progression rule), but the top-left
+	## Vault control stays actionable: confirming the forfeit warning leaves
+	## the replay and opens the Vault screen.
+	_abort_runtime_animations()
+	mode = UI.MENU
+	run_timer.stop()
+	_confirm_timer_was_running = false
+	_preconfirm_mode = ""
+	_pre_settings_mode = ""
+	_settings_timer_was_running = false
+	final_elapsed_ms = 0
+	placeholder_score = 0
+	score_breakdown = {}
+	hint_calls = 0
+	hint_vehicle_id = ""
+	run_outcome = GameState.OUTCOME_ONGOING
+	current_run_assisted = false
+	_feedback_busy = false
+	_clear_hint_visuals(true)
+	_clear_result()
+	overlay_view.set_mode(mode)
+	vault_screen_requested.emit()
+
+
 func _open_settings() -> void:
-	if mode != UI.READY and mode != UI.MENU and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING:
+	if mode != UI.READY and mode != UI.MENU and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING \
+			and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS \
+			and mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT:
 		return
 	_pre_settings_mode = mode
 	_settings_timer_was_running = run_timer.is_running()
 	if _settings_timer_was_running:
 		run_timer.pause()
 	_pause_animations()
+	_demo_idle_elapsed = 0.0
 	mode = UI.SETTINGS
 	if save_store != null:
 		var s: Dictionary = save_store.get_settings()
-		overlay_view.set_settings(bool(s.get("sound", true)), bool(s.get("music", true)))
+		overlay_view.set_settings(
+			bool(s.get("sound", true)),
+			bool(s.get("music", true)),
+			bool(s.get("autoPlay", true))
+		)
 	overlay_view.set_mode(mode)
 
 
-func _close_settings() -> void:
+func _close_settings(allow_auto: bool = true) -> void:
 	if mode != UI.SETTINGS:
 		return
 	mode = _pre_settings_mode if _pre_settings_mode != "" else UI.READY
@@ -441,11 +625,17 @@ func _close_settings() -> void:
 		run_timer.resume()
 	_settings_timer_was_running = false
 	_pre_settings_mode = ""
-	_resume_animations()
+	if demo_mode:
+		_demo_idle_elapsed = 0.0
+		if not _is_auto_play_enabled():
+			_stop_auto_play()
+	if mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT:
+		_resume_animations()
 	overlay_view.set_mode(mode)
 	if mode == UI.WON or mode == UI.DEADLOCK_LOSS or mode == UI.DOOMED_LOSS:
 		_refresh_overlay_result()
-	_maybe_start_auto_resolution()
+	if allow_auto:
+		_maybe_start_auto_resolution()
 
 
 func _toggle_setting(key: String) -> void:
@@ -457,7 +647,12 @@ func _toggle_setting(key: String) -> void:
 	var updated: Dictionary = save_store.get_settings()
 	var sound_on: bool = bool(updated.get("sound", true))
 	var music_on: bool = bool(updated.get("music", true))
-	overlay_view.set_settings(sound_on, music_on)
+	var auto_play_on: bool = bool(updated.get("autoPlay", true))
+	overlay_view.set_settings(sound_on, music_on, auto_play_on)
+	if key == "autoPlay" and demo_mode:
+		_demo_idle_elapsed = 0.0
+		if not auto_play_on:
+			_stop_auto_play()
 	if audio_service != null:
 		audio_service.set_sound_enabled(sound_on)
 		audio_service.set_music_enabled(music_on)
@@ -482,7 +677,9 @@ func _restart_level() -> void:
 	if level == null:
 		return
 	if mode != UI.READY and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING \
-			and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS and mode != UI.MENU:
+			and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS \
+			and mode != UI.MENU and mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT \
+			and mode != UI.SETTINGS:
 		return
 	_abort_runtime_animations()
 	run_timer.reset()
@@ -495,10 +692,16 @@ func _restart_level() -> void:
 	current_run_assisted = false
 	auto_resolution_count = 0
 	_refresh_level_record()
+	if demo_mode:
+		vault_available = true
+		overlay_view.set_vault_available(true)
 	_feedback_busy = false
 	last_feedback_kind = ""
+	_demo_idle_elapsed = 0.0
 	_preconfirm_mode = ""
 	_confirm_timer_was_running = false
+	_prevault_mode = ""
+	_vault_timer_was_running = false
 	_pre_settings_mode = ""
 	_settings_timer_was_running = false
 	_paused_by_background = false
@@ -1104,34 +1307,99 @@ func _garage_exit_duration(vv: Control, vec: Vector2, time_scale: float) -> floa
 func _exit_demo() -> void:
 	if not demo_mode:
 		return
+	_stop_auto_play()
 	_abort_runtime_animations()
 	demo_mode = false
 	level_select_requested.emit()
 
 
-func _start_demo_playback() -> void:
+func _is_auto_play_enabled() -> bool:
+	if save_store == null:
+		return true
+	return bool(save_store.get_settings().get("autoPlay", true))
+
+
+func _start_auto_play() -> void:
+	if not demo_mode or level == null or not is_inside_tree():
+		return
+	if _auto_play_active or not _is_auto_play_enabled():
+		return
+	_auto_play_active = true
+	_demo_idle_elapsed = 0.0
+	_demo_playback_serial += 1
+	_start_demo_playback(_demo_playback_serial)
+
+
+func _stop_auto_play() -> void:
+	if not demo_mode:
+		return
+	_auto_play_active = false
+	_demo_idle_elapsed = 0.0
+	_demo_playback_serial += 1
+
+
+func _process_demo_idle(delta: float) -> void:
+	if not demo_mode:
+		return
+	if _auto_play_active:
+		_demo_idle_elapsed = 0.0
+		return
+	if mode != UI.READY and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS:
+		_demo_idle_elapsed = 0.0
+		return
+	if not _is_auto_play_enabled() or auto_play_idle_seconds <= 0.0:
+		_demo_idle_elapsed = 0.0
+		return
+	_demo_idle_elapsed += maxf(delta, 0.0)
+	if _demo_idle_elapsed >= auto_play_idle_seconds:
+		_demo_idle_elapsed = 0.0
+		_start_auto_play()
+
+
+func _start_demo_playback(serial: int) -> void:
 	if not demo_mode or level == null:
 		return
 	await get_tree().process_frame
-	while demo_mode and is_inside_tree() and mode == UI.READY:
-		var wit: Array[String] = Solver.witness(level, state, solver_cache)
-		if wit.is_empty():
-			break
-		_demo_internal_call = true
-		request_dispatch(str(wit[0]))
-		_demo_internal_call = false
-		while is_inside_tree() and demo_mode and (mode == UI.RESOLVING or mode == UI.AUTO_FINISHING):
+	var need_between_delay: bool = false
+	while demo_mode and _auto_play_active and is_inside_tree() \
+			and serial == _demo_playback_serial:
+		if mode == UI.SETTINGS or mode == UI.CONFIRM_FORFEIT or mode == UI.CONFIRM_VAULT:
 			await get_tree().process_frame
-		if demo_mode and is_inside_tree() and mode == UI.READY:
-			await _wait(0.35)
-	if not demo_mode or not is_inside_tree():
-		return
-	if mode == UI.WON and demo_loop:
-		if not instant_animations:
-			await _wait(1.2)
-		if demo_mode and is_inside_tree():
+			continue
+		if mode == UI.READY:
+			if need_between_delay:
+				await _wait(0.35)
+				need_between_delay = false
+				if not demo_mode or not _auto_play_active or serial != _demo_playback_serial:
+					return
+			var wit: Array[String] = Solver.witness(level, state, solver_cache)
+			if wit.is_empty():
+				break
+			_demo_internal_call = true
+			request_dispatch(str(wit[0]))
+			_demo_internal_call = false
+			need_between_delay = true
+			await get_tree().process_frame
+			continue
+		if mode == UI.RESOLVING or mode == UI.AUTO_FINISHING or mode == UI.VAULTING:
+			await get_tree().process_frame
+			continue
+		if mode == UI.WON:
+			if not demo_loop:
+				break
+			if not instant_animations:
+				await _wait(1.2)
+				if not demo_mode or not _auto_play_active or serial != _demo_playback_serial:
+					return
 			_restart_level()
-			_start_demo_playback()
+			need_between_delay = false
+			await get_tree().process_frame
+			continue
+		if mode == UI.DEADLOCK_LOSS or mode == UI.DOOMED_LOSS:
+			break
+		await get_tree().process_frame
+	if demo_mode and serial == _demo_playback_serial:
+		_auto_play_active = false
 
 
 func request_dispatch(vehicle_id: String) -> void:
@@ -1301,6 +1569,8 @@ func _request_vault() -> void:
 		return
 	if not vault_available or level == null or state == null:
 		return
+	_prevault_mode = ""
+	_vault_timer_was_running = false
 	if run_timer.is_running() or run_timer.is_paused():
 		run_timer.stop()
 	_abort_runtime_animations()
@@ -1355,7 +1625,7 @@ func _finish_vault() -> void:
 	overlay_view.set_mode(mode)
 	if did_vault:
 		level_vaulted.emit(lid)
-	level_select_requested.emit()
+	vault_screen_requested.emit()
 
 
 func _finish_run(outcome: int) -> void:
@@ -1380,9 +1650,10 @@ func _finish_run(outcome: int) -> void:
 			)
 			var best_raw: Variant = level_record.get("bestScore", null)
 			best_score = int(best_raw) if best_raw != null else placeholder_score
-		vault_available = false
-		if overlay_view != null:
-			overlay_view.set_vault_available(false)
+		if not demo_mode:
+			vault_available = false
+			if overlay_view != null:
+				overlay_view.set_vault_available(false)
 		if audio_service != null:
 			audio_service.play_cue("win")
 	elif outcome == GameState.OUTCOME_DEADLOCK_LOSS:
