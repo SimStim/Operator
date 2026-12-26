@@ -26,7 +26,7 @@ Release builds use the same git-ignored `keystore.properties` pattern as Embers.
 - `../Documents/keystores/operator-release.keystore` (alias `operator`, `CN=Operator Release, OU=Mobile, O=Logophilia, C=DE`)
 - `../Documents/keystores/operator-release-KEYSTORE-PASSWORD.txt`
 
-The git-ignored `keystore.properties` in the repo root points at those files with an absolute path. Back up the keystore and password together; never commit them. CI/other machines can inject `OPERATOR_KEYSTORE_RELEASE`, `OPERATOR_KEYSTORE_RELEASE_USER` and `OPERATOR_KEYSTORE_RELEASE_PASSWORD` instead; optional `OPERATOR_VERSION_CODE` (default `1`) and `OPERATOR_VERSION_NAME` (default `0.1.0`) set the Android version.
+The git-ignored `keystore.properties` in the repo root points at those files with an absolute path. Back up the keystore and password together; never commit them. CI/other machines can inject `OPERATOR_KEYSTORE_RELEASE`, `OPERATOR_KEYSTORE_RELEASE_USER` and `OPERATOR_KEYSTORE_RELEASE_PASSWORD` instead; optional `OPERATOR_VERSION_CODE` (default `1`) and `OPERATOR_VERSION_NAME` (default `0.0.1`) set the Android version.
 
 ```sh
 GODOT=/path/to/godot tools/build_release.sh android-free aab      # build/operator-free-release.aab
