@@ -86,6 +86,7 @@ func load_catalog(pack_id_override: String, packs_dir: String, levels_dir: Strin
 			"index": levels.size(),
 			"colors": lv.colors.duplicate(),
 			"vehicleCount": lv.vehicles.size(),
+			"touristCount": lv.feed_stream.size(),
 		}
 		levels.append(entry)
 		_by_id[lv.id] = entry

@@ -1,15 +1,13 @@
 {
   "schemaVersion": 2,
   "rulesVersion": 2,
-  "id": "hard-05",
-  "title": "Hard 05 — Sixteen Snare",
-  "tier": "hard",
+  "id": "level-0009",
+  "title": "Easy 01 — Scattered Ten",
+  "tier": "uncommon",
   "colors": [
     "red",
     "blue",
-    "green",
-    "yellow",
-    "purple"
+    "green"
   ],
   "garage": {
     "width": 1000,
@@ -22,76 +20,52 @@
     ],
     "queues": [
       [
-        "red",
-        "blue",
-        "blue",
-        "red",
-        "yellow",
         "green",
-        "purple",
-        "red",
-        "yellow",
-        "blue",
         "blue",
         "blue",
         "red",
-        "yellow",
-        "yellow",
-        "green",
-        "purple",
-        "yellow",
-        "blue",
-        "green",
-        "green",
-        "purple",
-        "green",
-        "purple",
         "red",
-        "purple",
         "green",
         "red",
         "blue",
-        "purple",
-        "purple",
-        "purple"
+        "red",
+        "red",
+        "green",
+        "red",
+        "green",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "green",
+        "red",
+        "red"
       ],
       [
-        "red",
-        "red",
-        "red",
-        "red",
-        "purple",
-        "yellow",
+        "blue",
         "green",
-        "yellow",
-        "blue",
-        "blue",
-        "yellow",
-        "yellow",
-        "red",
-        "blue",
-        "purple",
-        "red",
+        "green",
         "red",
         "green",
         "green",
-        "green",
-        "yellow",
-        "red",
-        "yellow",
         "blue",
-        "yellow",
-        "red",
-        "red",
-        "purple",
-        "purple",
         "green",
+        "green",
+        "red",
+        "red",
+        "red",
+        "red",
         "blue",
-        "green"
+        "blue",
+        "green",
+        "red",
+        "red",
+        "blue",
+        "blue"
       ]
     ]
   },
-  "waitingSlots": 6,
+  "waitingSlots": 4,
   "parkingBays": 4,
   "vehicles": [
     {
@@ -146,7 +120,7 @@
     {
       "id": "v3",
       "type": "car",
-      "color": "yellow",
+      "color": "red",
       "capacity": 4,
       "exitPaths": [
         "v0"
@@ -162,12 +136,11 @@
     {
       "id": "v4",
       "type": "car",
-      "color": "purple",
+      "color": "blue",
       "capacity": 4,
       "exitPaths": [
         "v6",
-        "v8",
-        "v13"
+        "v8"
       ],
       "pose": {
         "x": 398,
@@ -180,12 +153,11 @@
     {
       "id": "v5",
       "type": "car",
-      "color": "red",
+      "color": "green",
       "capacity": 4,
       "exitPaths": [
         "v6",
-        "v8",
-        "v13"
+        "v8"
       ],
       "pose": {
         "x": 211,
@@ -198,7 +170,7 @@
     {
       "id": "v6",
       "type": "car",
-      "color": "blue",
+      "color": "red",
       "capacity": 4,
       "exitPaths": [],
       "pose": {
@@ -212,12 +184,11 @@
     {
       "id": "v7",
       "type": "car",
-      "color": "green",
+      "color": "blue",
       "capacity": 4,
       "exitPaths": [
         "v5",
-        "v8",
-        "v13"
+        "v8"
       ],
       "pose": {
         "x": 434,
@@ -230,7 +201,7 @@
     {
       "id": "v8",
       "type": "car",
-      "color": "yellow",
+      "color": "green",
       "capacity": 4,
       "exitPaths": [
         "v2"
@@ -246,7 +217,7 @@
     {
       "id": "v9",
       "type": "car",
-      "color": "purple",
+      "color": "red",
       "capacity": 4,
       "exitPaths": [],
       "pose": {
@@ -256,148 +227,38 @@
         "length": 170,
         "width": 75
       }
-    },
-    {
-      "id": "v10",
-      "type": "car",
-      "color": "red",
-      "capacity": 4,
-      "exitPaths": [
-        "v0"
-      ],
-      "pose": {
-        "x": 684,
-        "y": 351,
-        "angle": 87,
-        "length": 170,
-        "width": 75
-      }
-    },
-    {
-      "id": "v11",
-      "type": "car",
-      "color": "blue",
-      "capacity": 4,
-      "exitPaths": [
-        "v2",
-        "v3",
-        "v6",
-        "v7",
-        "v10",
-        "v15"
-      ],
-      "pose": {
-        "x": 796,
-        "y": 222,
-        "angle": 157,
-        "length": 170,
-        "width": 75
-      }
-    },
-    {
-      "id": "v12",
-      "type": "car",
-      "color": "green",
-      "capacity": 4,
-      "exitPaths": [],
-      "pose": {
-        "x": 822,
-        "y": 438,
-        "angle": 17,
-        "length": 170,
-        "width": 75
-      }
-    },
-    {
-      "id": "v13",
-      "type": "car",
-      "color": "yellow",
-      "capacity": 4,
-      "exitPaths": [],
-      "pose": {
-        "x": 98,
-        "y": 283,
-        "angle": 261,
-        "length": 170,
-        "width": 75
-      }
-    },
-    {
-      "id": "v14",
-      "type": "car",
-      "color": "purple",
-      "capacity": 4,
-      "exitPaths": [
-        "v2",
-        "v3",
-        "v6",
-        "v7",
-        "v15"
-      ],
-      "pose": {
-        "x": 820,
-        "y": 90,
-        "angle": 146,
-        "length": 170,
-        "width": 75
-      }
-    },
-    {
-      "id": "v15",
-      "type": "car",
-      "color": "red",
-      "capacity": 4,
-      "exitPaths": [
-        "v0",
-        "v9",
-        "v10",
-        "v12"
-      ],
-      "pose": {
-        "x": 550,
-        "y": 250,
-        "angle": 40,
-        "length": 170,
-        "width": 75
-      }
     }
   ],
-  "contentHash": "acb988111ce4109f4ad7e0f8211bfcf89ceab8fc5bd4d08ea2b17e7f9b131a6b",
+  "contentHash": "60b097fee2524b78b638eb45db7d4bd60d8b098c0311792f2e1e8460cc02b7fb",
   "solver": {
     "solvedWithRulesVersion": 2,
     "winnable": true,
     "witness": [
       "v6",
       "v2",
-      "v9",
-      "v0",
-      "v3",
       "v8",
-      "v10",
-      "v12",
-      "v15",
-      "v13",
       "v4",
       "v5",
       "v1",
       "v7",
-      "v11",
-      "v14"
+      "v9",
+      "v0",
+      "v3"
     ],
-    "solutionCount": "61888",
+    "solutionCount": "320",
     "solutionCountCapped": false,
     "metrics": {
-      "legalFirstMoves": 4,
-      "winningFirstMoves": 4,
+      "legalFirstMoves": 2,
+      "winningFirstMoves": 2,
       "losingFirstMoves": 0,
-      "reachableStates": 2664,
-      "winningStates": 1602,
-      "losingStates": 1062,
-      "decisionStates": 1601,
-      "forcedStates": 735,
-      "trapStates": 765,
-      "autoFinishStates": 51,
-      "maxSolutionDepth": 16
+      "reachableStates": 93,
+      "winningStates": 69,
+      "losingStates": 24,
+      "decisionStates": 68,
+      "forcedStates": 27,
+      "trapStates": 17,
+      "autoFinishStates": 11,
+      "maxSolutionDepth": 10
     }
   }
 }

@@ -83,15 +83,16 @@ func _open_level(level_id: String) -> void:
 	scene.next_level_requested.connect(_open_level)
 	scene.level_select_requested.connect(_show_level_select)
 	scene.vault_screen_requested.connect(_show_vault)
+	scene.level_vaulted.connect(_on_level_vaulted)
 
 
 func _show_demo() -> void:
 	## Solver-driven attract/auto-play mode triggered by level-select idleness:
-	## plays tutorial-01 using the exact witness with no save/progress/score
+	## plays level-0001 using the exact witness with no save/progress/score
 	## writes; player can exit at any time via Android Back/restart/settings.
 	if catalog == null:
 		return
-	var demo_id: String = "tutorial-01"
+	var demo_id: String = "level-0001"
 	if not catalog.has_level(demo_id):
 		var first: Dictionary = catalog.level_entry_at(0)
 		if first.is_empty():
@@ -117,3 +118,13 @@ func _on_run_finished(outcome: int, level_id: String) -> void:
 	if outcome == GameState.OUTCOME_WIN:
 		var next_entry: Dictionary = progression.next_after(level_id)
 		level_screen.set_next_level(str(next_entry["id"]) if not next_entry.is_empty() else "")
+
+
+func _on_level_vaulted(level_id: String) -> void:
+	if catalog == null or progression == null:
+		return
+	var next_entry: Dictionary = progression.next_after(level_id)
+	if not next_entry.is_empty():
+		_open_level(str(next_entry["id"]))
+	else:
+		_show_level_select()

@@ -34,7 +34,7 @@ func _initialize() -> void:
 		var spec: Dictionary = {
 			"id": "scale-%d" % n,
 			"title": "Scale %d" % n,
-			"tier": "hard",
+			"tier": "epic",
 			"colors": colors,
 			"vehicles": vehicles,
 			"feed": {"strategy": "shuffled", "queues": 2, "split": "chunks", "pattern": [0, 1]},

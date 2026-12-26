@@ -7,10 +7,10 @@ const LevelCatalog = preload("res://src/app/level_catalog.gd")
 const Progression = preload("res://src/app/progression.gd")
 
 const LEVEL_ORDER: Array[String] = [
-	"tutorial-01", "tutorial-02", "tutorial-03",
-	"easy-01", "easy-02", "easy-03", "easy-04", "easy-05", "easy-06", "easy-07", "easy-08", "easy-09", "easy-10",
-	"medium-01", "medium-02", "medium-03", "medium-04", "medium-05",
-	"hard-01", "hard-02", "hard-03", "hard-04", "hard-05",
+	"level-0001", "level-0002", "level-0003",
+	"level-0004", "level-0005", "level-0006", "level-0007", "level-0008", "level-0009", "level-0010", "level-0011", "level-0012", "level-0013",
+	"level-0014", "level-0015", "level-0016", "level-0017", "level-0018",
+	"level-0019", "level-0020", "level-0021", "level-0022", "level-0023",
 ]
 
 
@@ -36,10 +36,10 @@ static func run(t) -> void:
 	for i2 in range(catalog.count()):
 		var e2: Dictionary = catalog.level_entry_at(i2)
 		tier_counts[str(e2["tier"])] = int(tier_counts.get(str(e2["tier"]), 0)) + 1
-	t.eq(int(tier_counts.get("tutorial", 0)), 3, "catalog has 3 tutorial levels")
-	t.eq(int(tier_counts.get("easy", 0)), 10, "catalog has 10 easy levels")
-	t.eq(int(tier_counts.get("medium", 0)), 5, "catalog has 5 medium levels")
-	t.eq(int(tier_counts.get("hard", 0)), 5, "catalog has 5 hard levels")
+	t.eq(int(tier_counts.get("common", 0)), 3, "catalog has 3 tutorial levels")
+	t.eq(int(tier_counts.get("uncommon", 0)), 10, "catalog has 10 easy levels")
+	t.eq(int(tier_counts.get("rare", 0)), 5, "catalog has 5 medium levels")
+	t.eq(int(tier_counts.get("epic", 0)), 5, "catalog has 5 hard levels")
 	var free_cat = LevelCatalog.new("free")
 	t.check(free_cat.ok, "free pack catalog loads")
 	t.eq(free_cat.pack_id, "free", "free override selects free manifest")
@@ -53,67 +53,67 @@ static func run(t) -> void:
 	var store = SaveStore.new(path)
 	store.load_save()
 	var prog = Progression.new(catalog, store)
-	t.check(prog.is_unlocked("tutorial-01"), "first level initially unlocked")
-	t.check(not prog.is_unlocked("tutorial-02"), "second level initially locked")
+	t.check(prog.is_unlocked("level-0001"), "first level initially unlocked")
+	t.check(not prog.is_unlocked("level-0002"), "second level initially locked")
 	# Pre-campaign save compatibility: a solved level stays selectable even if
 	# earlier newly-inserted levels are unsolved.
-	store.record_win("easy-01", 500, 2, 1, false)
-	t.check(prog.is_unlocked("easy-01"), "already-solved level remains selectable")
-	t.check(not prog.is_unlocked("easy-02"), "levels after gaps stay locked")
-	t.check(not prog.is_unlocked("hard-05"), "last level initially locked")
+	store.record_win("level-0004", 500, 2, 1, false)
+	t.check(prog.is_unlocked("level-0004"), "already-solved level remains selectable")
+	t.check(not prog.is_unlocked("level-0005"), "levels after gaps stay locked")
+	t.check(not prog.is_unlocked("level-0023"), "last level initially locked")
 	t.eq(prog.main_path_entries().size(), 23, "main path initially lists all 23")
 	t.eq(prog.vault_count(), 0, "vault initially empty")
-	t.eq(str(prog.next_after("tutorial-01").get("id", "")), "tutorial-02", "next after first is tutorial-02")
-	t.eq(str(prog.first_available_entry().get("id", "")), "tutorial-01", "first available entry")
+	t.eq(str(prog.next_after("level-0001").get("id", "")), "level-0002", "next after first is level-0002")
+	t.eq(str(prog.first_available_entry().get("id", "")), "level-0001", "first available entry")
 
 	# Win unlocks next level and records solved/best.
-	store.record_win("tutorial-01", 1200, 2, 1, false)
-	t.check(prog.is_solved("tutorial-01"), "win records solved")
-	t.check(prog.is_unlocked("tutorial-02"), "winning unlocks next level")
-	t.check(not prog.is_unlocked("tutorial-03"), "unlocking is sequential")
-	t.eq(prog.best_score("tutorial-01"), 1200, "best score exposed to progression")
+	store.record_win("level-0001", 1200, 2, 1, false)
+	t.check(prog.is_solved("level-0001"), "win records solved")
+	t.check(prog.is_unlocked("level-0002"), "winning unlocks next level")
+	t.check(not prog.is_unlocked("level-0003"), "unlocking is sequential")
+	t.eq(prog.best_score("level-0001"), 1200, "best score exposed to progression")
 
 	# Vaulting an unsolved level hides it from main path, skips it for progression,
 	# leaves it unsolved, and advances unlocking to the next non-vaulted level.
-	var vrec: Dictionary = prog.vault_level("tutorial-02")
+	var vrec: Dictionary = prog.vault_level("level-0002")
 	t.eq(bool(vrec.get("vaulted", false)), true, "vaulting sets vaulted flag")
 	t.eq(bool(vrec.get("solved", true)), false, "vaulting does not mark solved")
-	t.check(prog.is_vaulted("tutorial-02"), "progression reports vaulted")
-	t.check(not prog.is_solved("tutorial-02"), "vaulted level not solved")
-	t.check(prog.is_unlocked("tutorial-03"), "vaulting makes next level available")
+	t.check(prog.is_vaulted("level-0002"), "progression reports vaulted")
+	t.check(not prog.is_solved("level-0002"), "vaulted level not solved")
+	t.check(prog.is_unlocked("level-0003"), "vaulting makes next level available")
 	var main_ids: Array[String] = []
 	for e3 in prog.main_path_entries():
 		main_ids.append(str(e3["id"]))
-	t.check(not main_ids.has("tutorial-02"), "main path hides vaulted level")
+	t.check(not main_ids.has("level-0002"), "main path hides vaulted level")
 	t.eq(main_ids.size(), 22, "main path count reflects hidden vaulted level")
 	var vault_ids: Array[String] = []
 	for e4 in prog.vault_entries():
 		vault_ids.append(str(e4["id"]))
-	t.eq(vault_ids, ["tutorial-02"], "vault screen lists only vaulted level")
+	t.eq(vault_ids, ["level-0002"], "vault screen lists only vaulted level")
 	t.eq(prog.vault_count(), 1, "vault count/badge")
-	t.eq(str(prog.next_after("tutorial-01").get("id", "")), "tutorial-03", "next_after skips vaulted level")
-	t.eq(str(prog.next_after("tutorial-02").get("id", "")), "tutorial-03", "next after vaulted moves onward")
+	t.eq(str(prog.next_after("level-0001").get("id", "")), "level-0003", "next_after skips vaulted level")
+	t.eq(str(prog.next_after("level-0002").get("id", "")), "level-0003", "next after vaulted moves onward")
 	var bad_vault: Dictionary = prog.vault_level("not-a-level")
 	t.check(bad_vault.is_empty(), "vault unknown level rejected")
 
 	# Solving from the Vault marks solved and removes it from the Vault.
-	store.record_win("tutorial-02", 1000, 2, 1, false)
-	t.check(not prog.is_vaulted("tutorial-02"), "winning from vault removes vault flag")
-	t.check(prog.is_solved("tutorial-02"), "winning from vault solves level")
+	store.record_win("level-0002", 1000, 2, 1, false)
+	t.check(not prog.is_vaulted("level-0002"), "winning from vault removes vault flag")
+	t.check(prog.is_solved("level-0002"), "winning from vault solves level")
 	t.eq(prog.vault_count(), 0, "vault empty after solving")
 	t.check(prog.main_path_entries().size() == 23, "solved level returns to main path")
 	# Solved levels cannot be vaulted.
-	var solved_vault: Dictionary = prog.vault_level("tutorial-02")
+	var solved_vault: Dictionary = prog.vault_level("level-0002")
 	t.eq(bool(solved_vault.get("vaulted", true)), false, "solved level cannot be vaulted")
 
 	# Save/reload persistence of vaulted + solved state.
-	store.set_vaulted("tutorial-03", true)
+	store.set_vaulted("level-0003", true)
 	store.set_setting("sound", false)
 	var store2 = SaveStore.new(path)
 	store2.load_save()
 	var prog2 = Progression.new(catalog, store2)
-	t.check(prog2.is_vaulted("tutorial-03"), "vaulted state persists across reload")
-	t.check(prog2.is_solved("tutorial-01"), "solved state persists across reload")
+	t.check(prog2.is_vaulted("level-0003"), "vaulted state persists across reload")
+	t.check(prog2.is_solved("level-0001"), "solved state persists across reload")
 	t.check(not bool(store2.get_settings()["sound"]), "settings persist across reload")
 	t.eq(prog2.vault_count(), 1, "vault count persists")
 
@@ -124,6 +124,6 @@ static func run(t) -> void:
 			store2.set_vaulted(lid, true)
 	t.eq(prog2.vault_count(), 20, "all remaining unsolved levels vaulted")
 	t.eq(prog2.main_path_entries().size(), 3, "main path keeps only already-solved levels")
-	t.check(prog2.next_after("hard-05").is_empty(), "no next level after last")
-	t.check(catalog.has_level("hard-05"), "vault still has level entries")
+	t.check(prog2.next_after("level-0023").is_empty(), "no next level after last")
+	t.check(catalog.has_level("level-0023"), "vault still has level entries")
 	_cleanup(path)

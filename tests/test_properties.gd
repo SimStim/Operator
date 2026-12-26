@@ -113,7 +113,7 @@ static func _generate_fixture(seed: int) -> Dictionary:
 			"rulesVersion": 2,
 			"id": "fuzz-%d" % seed,
 			"title": "Fuzz %d" % seed,
-			"tier": "tutorial",
+			"tier": "common",
 			"colors": ["red", "blue"],
 			"garage": {"width": 800, "height": 500},
 			"feed": {"pattern": pattern, "queues": queues},

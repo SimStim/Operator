@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "rulesVersion": 2,
-  "id": "hard-03",
-  "title": "Hard 03 — Deep Scatter",
-  "tier": "hard",
+  "id": "level-0023",
+  "title": "Medium 02 — Shuffled Eighteen",
+  "tier": "legendary",
   "colors": [
     "red",
     "blue",
@@ -22,80 +22,80 @@
     ],
     "queues": [
       [
-        "yellow",
-        "yellow",
-        "blue",
-        "red",
-        "yellow",
-        "blue",
-        "blue",
-        "purple",
-        "blue",
-        "red",
-        "red",
-        "purple",
-        "red",
-        "red",
-        "red",
-        "purple",
-        "red",
-        "purple",
-        "purple",
-        "red",
-        "green",
-        "green",
-        "purple",
-        "blue",
-        "red",
-        "red",
-        "yellow",
-        "red",
-        "blue",
-        "purple",
         "green",
         "green",
         "green",
+        "purple",
+        "purple",
+        "green",
+        "yellow",
+        "green",
+        "yellow",
+        "red",
+        "green",
+        "red",
+        "yellow",
+        "blue",
+        "green",
+        "blue",
+        "yellow",
+        "yellow",
         "yellow",
         "purple",
-        "green"
+        "yellow",
+        "blue",
+        "purple",
+        "yellow",
+        "yellow",
+        "blue",
+        "blue",
+        "purple",
+        "blue",
+        "blue",
+        "purple",
+        "red",
+        "purple",
+        "purple",
+        "red",
+        "red"
       ],
       [
-        "red",
-        "blue",
-        "yellow",
-        "green",
-        "blue",
-        "green",
-        "blue",
-        "red",
-        "green",
-        "blue",
-        "blue",
-        "yellow",
-        "purple",
-        "purple",
-        "green",
-        "yellow",
-        "blue",
-        "blue",
-        "green",
-        "purple",
-        "yellow",
-        "red",
-        "red",
-        "blue",
-        "green",
-        "yellow",
         "purple",
         "blue",
+        "red",
+        "green",
+        "yellow",
+        "green",
+        "blue",
+        "red",
+        "red",
+        "purple",
+        "green",
+        "green",
+        "red",
+        "blue",
+        "purple",
+        "red",
+        "green",
+        "purple",
+        "red",
+        "blue",
+        "green",
+        "green",
+        "yellow",
+        "blue",
         "blue",
         "red",
         "green",
         "yellow",
         "green",
-        "yellow",
-        "green",
-        "green"
+        "blue",
+        "blue",
+        "red",
+        "red",
+        "red",
+        "blue",
+        "red"
       ]
     ]
   },
@@ -108,17 +108,14 @@
       "color": "red",
       "capacity": 4,
       "exitPaths": [
-        "v4",
-        "v5",
         "v8",
         "v12",
-        "v15",
-        "v17"
+        "v13"
       ],
       "pose": {
-        "x": 871,
-        "y": 165,
-        "angle": 146,
+        "x": 669,
+        "y": 531,
+        "angle": 227,
         "length": 170,
         "width": 75
       }
@@ -128,11 +125,18 @@
       "type": "car",
       "color": "blue",
       "capacity": 4,
-      "exitPaths": [],
+      "exitPaths": [
+        "v0",
+        "v3",
+        "v8",
+        "v11",
+        "v12",
+        "v13"
+      ],
       "pose": {
-        "x": 881,
-        "y": 609,
-        "angle": 85,
+        "x": 873,
+        "y": 611,
+        "angle": 213,
         "length": 170,
         "width": 75
       }
@@ -143,12 +147,13 @@
       "color": "green",
       "capacity": 4,
       "exitPaths": [
-        "v7"
+        "v7",
+        "v9"
       ],
       "pose": {
-        "x": 821,
-        "y": 434,
-        "angle": 137,
+        "x": 1003,
+        "y": 474,
+        "angle": 244,
         "length": 170,
         "width": 75
       }
@@ -159,12 +164,13 @@
       "color": "yellow",
       "capacity": 4,
       "exitPaths": [
-        "v1"
+        "v12",
+        "v17"
       ],
       "pose": {
-        "x": 737,
-        "y": 704,
-        "angle": 7,
+        "x": 163,
+        "y": 270,
+        "angle": 331,
         "length": 170,
         "width": 75
       }
@@ -174,11 +180,13 @@
       "type": "car",
       "color": "purple",
       "capacity": 4,
-      "exitPaths": [],
+      "exitPaths": [
+        "v16"
+      ],
       "pose": {
-        "x": 556,
-        "y": 246,
-        "angle": 227,
+        "x": 167,
+        "y": 542,
+        "angle": 45,
         "length": 170,
         "width": 75
       }
@@ -188,11 +196,13 @@
       "type": "car",
       "color": "red",
       "capacity": 4,
-      "exitPaths": [],
+      "exitPaths": [
+        "v1"
+      ],
       "pose": {
-        "x": 377,
-        "y": 566,
-        "angle": 68,
+        "x": 829,
+        "y": 376,
+        "angle": 81,
         "length": 170,
         "width": 75
       }
@@ -202,13 +212,11 @@
       "type": "car",
       "color": "blue",
       "capacity": 4,
-      "exitPaths": [
-        "v9"
-      ],
+      "exitPaths": [],
       "pose": {
-        "x": 180,
-        "y": 71,
-        "angle": 193,
+        "x": 145,
+        "y": 404,
+        "angle": 156,
         "length": 170,
         "width": 75
       }
@@ -219,12 +227,13 @@
       "color": "green",
       "capacity": 4,
       "exitPaths": [
-        "v1"
+        "v9",
+        "v14"
       ],
       "pose": {
-        "x": 687,
-        "y": 535,
-        "angle": 16,
+        "x": 751,
+        "y": 175,
+        "angle": 357,
         "length": 170,
         "width": 75
       }
@@ -235,15 +244,12 @@
       "color": "yellow",
       "capacity": 4,
       "exitPaths": [
-        "v1",
-        "v2",
-        "v7",
-        "v12"
+        "v17"
       ],
       "pose": {
-        "x": 456,
-        "y": 345,
-        "angle": 23,
+        "x": 572,
+        "y": 308,
+        "angle": 241,
         "length": 170,
         "width": 75
       }
@@ -253,11 +259,13 @@
       "type": "car",
       "color": "purple",
       "capacity": 4,
-      "exitPaths": [],
+      "exitPaths": [
+        "v14"
+      ],
       "pose": {
-        "x": 48,
-        "y": 131,
-        "angle": 271,
+        "x": 942,
+        "y": 274,
+        "angle": 289,
         "length": 170,
         "width": 75
       }
@@ -268,14 +276,12 @@
       "color": "red",
       "capacity": 4,
       "exitPaths": [
-        "v2",
-        "v3",
-        "v7"
+        "v16"
       ],
       "pose": {
-        "x": 999,
-        "y": 180,
-        "angle": 127,
+        "x": 377,
+        "y": 562,
+        "angle": 80,
         "length": 170,
         "width": 75
       }
@@ -286,14 +292,13 @@
       "color": "blue",
       "capacity": 4,
       "exitPaths": [
-        "v6",
-        "v9",
-        "v14"
+        "v4",
+        "v16"
       ],
       "pose": {
-        "x": 739,
-        "y": 80,
-        "angle": 176,
+        "x": 306,
+        "y": 394,
+        "angle": 113,
         "length": 170,
         "width": 75
       }
@@ -304,12 +309,14 @@
       "color": "green",
       "capacity": 4,
       "exitPaths": [
-        "v11"
+        "v10",
+        "v11",
+        "v15"
       ],
       "pose": {
-        "x": 704,
-        "y": 318,
-        "angle": 259,
+        "x": 344,
+        "y": 156,
+        "angle": 77,
         "length": 170,
         "width": 75
       }
@@ -320,13 +327,12 @@
       "color": "yellow",
       "capacity": 4,
       "exitPaths": [
-        "v6",
-        "v14"
+        "v12"
       ],
       "pose": {
-        "x": 214,
-        "y": 326,
-        "angle": 261,
+        "x": 168,
+        "y": 155,
+        "angle": 316,
         "length": 170,
         "width": 75
       }
@@ -336,13 +342,11 @@
       "type": "car",
       "color": "purple",
       "capacity": 4,
-      "exitPaths": [
-        "v9"
-      ],
+      "exitPaths": [],
       "pose": {
-        "x": 301,
-        "y": 204,
-        "angle": 195,
+        "x": 983,
+        "y": 90,
+        "angle": 11,
         "length": 170,
         "width": 75
       }
@@ -353,14 +357,12 @@
       "color": "red",
       "capacity": 4,
       "exitPaths": [
-        "v2",
-        "v5",
-        "v7"
+        "v8"
       ],
       "pose": {
-        "x": 120,
-        "y": 680,
-        "angle": 341,
+        "x": 516,
+        "y": 650,
+        "angle": 277,
         "length": 170,
         "width": 75
       }
@@ -370,14 +372,11 @@
       "type": "car",
       "color": "blue",
       "capacity": 4,
-      "exitPaths": [
-        "v15",
-        "v17"
-      ],
+      "exitPaths": [],
       "pose": {
-        "x": 113,
-        "y": 385,
-        "angle": 100,
+        "x": 308,
+        "y": 701,
+        "angle": 191,
         "length": 170,
         "width": 75
       }
@@ -387,57 +386,53 @@
       "type": "car",
       "color": "green",
       "capacity": 4,
-      "exitPaths": [
-        "v4",
-        "v8",
-        "v11"
-      ],
+      "exitPaths": [],
       "pose": {
-        "x": 132,
-        "y": 569,
-        "angle": 323,
+        "x": 491,
+        "y": 100,
+        "angle": 287,
         "length": 170,
         "width": 75
       }
     }
   ],
-  "contentHash": "685f3ad7e351902b46df9208b0b878289e0467d3fb6bd0f7c4ca692c53d6519e",
+  "contentHash": "0d7fc46d3d6dc3aa3da87dd525cfe06a161a269471a5b82b40a36b6046d91d7d",
   "solver": {
     "solvedWithRulesVersion": 2,
     "winnable": true,
     "witness": [
-      "v1",
-      "v3",
-      "v4",
-      "v5",
-      "v7",
-      "v9",
-      "v6",
-      "v2",
-      "v10",
       "v14",
-      "v11",
-      "v15",
-      "v12",
-      "v8",
+      "v9",
       "v17",
-      "v0",
+      "v8",
+      "v15",
+      "v7",
+      "v2",
+      "v16",
+      "v4",
+      "v10",
+      "v11",
+      "v12",
+      "v3",
+      "v6",
       "v13",
-      "v16"
+      "v0",
+      "v1",
+      "v5"
     ],
-    "solutionCount": "171472",
+    "solutionCount": "9900",
     "solutionCountCapped": false,
     "metrics": {
       "legalFirstMoves": 4,
-      "winningFirstMoves": 4,
-      "losingFirstMoves": 0,
-      "reachableStates": 4464,
-      "winningStates": 1387,
-      "losingStates": 3077,
-      "decisionStates": 1386,
-      "forcedStates": 580,
-      "trapStates": 1100,
-      "autoFinishStates": 24,
+      "winningFirstMoves": 3,
+      "losingFirstMoves": 1,
+      "reachableStates": 1797,
+      "winningStates": 262,
+      "losingStates": 1535,
+      "decisionStates": 261,
+      "forcedStates": 146,
+      "trapStates": 244,
+      "autoFinishStates": 4,
       "maxSolutionDepth": 18
     }
   }

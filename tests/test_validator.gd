@@ -29,7 +29,7 @@ static func _single_clear_data() -> Dictionary:
 		"rulesVersion": 2,
 		"id": "single-clear",
 		"title": "Single Clear",
-		"tier": "tutorial",
+		"tier": "common",
 		"colors": ["red"],
 		"garage": {"width": 600, "height": 600},
 		"feed": {"pattern": [0], "queues": [["red", "red", "red", "red"]]},
@@ -54,7 +54,7 @@ static func _unwinnable_data() -> Dictionary:
 		"rulesVersion": 2,
 		"id": "unwinnable-test",
 		"title": "Unwinnable Test",
-		"tier": "tutorial",
+		"tier": "common",
 		"colors": ["red", "blue"],
 		"garage": {"width": 600, "height": 400},
 		"feed": {"pattern": [0], "queues": [["red", "blue", "blue", "red"]]},
@@ -104,7 +104,7 @@ static func run(t) -> void:
 	var title_changed: Dictionary = raw.duplicate(true)
 	title_changed["title"] = "Different Title"
 	title_changed["id"] = "other-id"
-	title_changed["tier"] = "easy"
+	title_changed["tier"] = "uncommon"
 	var parsed_title: Dictionary = LevelDef.from_dict(title_changed, caps)
 	t.check(bool(parsed_title["ok"]), "title/id changed level parses")
 	if bool(parsed_title["ok"]):

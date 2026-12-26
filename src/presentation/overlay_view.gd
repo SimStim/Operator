@@ -420,7 +420,8 @@ func _draw() -> void:
 		UI.RESOLVING, UI.AUTO_FINISHING:
 			_draw_hud(true)
 		UI.WON:
-			_draw_win()
+			if not demo_mode:
+				_draw_win()
 			_draw_hud(true)
 		UI.DEADLOCK_LOSS, UI.DOOMED_LOSS:
 			_draw_fail(mode == UI.DEADLOCK_LOSS)

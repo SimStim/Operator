@@ -10,8 +10,8 @@ const Solver = preload("res://src/core/solver.gd")
 
 const TYPES_PATH: String = "res://data/vehicle_types.json"
 const DEFAULT_LEVELS: Array[String] = [
-	"res://data/levels/tutorial-01.json",
-	"res://data/levels/easy-01.json",
+	"res://data/levels/level-0001.json",
+	"res://data/levels/level-0004.json",
 ]
 
 

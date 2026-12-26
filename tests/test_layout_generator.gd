@@ -53,7 +53,7 @@ static func _template_data(n: int) -> Dictionary:
 		"rulesVersion": 2,
 		"id": "generated-test",
 		"title": "Generated Test",
-		"tier": "easy",
+		"tier": "uncommon",
 		"colors": colors,
 		"garage": {"width": 900, "height": 600},
 		"feed": {"pattern": [0], "queues": [tourists]},

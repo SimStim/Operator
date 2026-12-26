@@ -11,7 +11,7 @@ const Core = preload("res://src/core/core.gd")
 const Solver = preload("res://src/core/solver.gd")
 
 const TYPES_PATH: String = "res://data/vehicle_types.json"
-const DEFAULT_LEVEL: String = "res://data/levels/tutorial-01.json"
+const DEFAULT_LEVEL: String = "res://data/levels/level-0001.json"
 
 
 func _initialize() -> void:

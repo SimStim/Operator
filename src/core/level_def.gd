@@ -9,7 +9,7 @@ const VehicleDef = preload("res://src/core/vehicle_def.gd")
 const SUPPORTED_SCHEMA_VERSION: int = 2
 const SUPPORTED_RULES_VERSION: int = 2
 const MAX_VEHICLES_SUPPORTED: int = 62
-const VALID_TIERS: Array[String] = ["tutorial", "easy", "medium", "hard", "expert"]
+const VALID_TIERS: Array[String] = ["common", "uncommon", "rare", "epic", "legendary"]
 
 var schema_version: int = 0
 var rules_version: int = 0

@@ -75,7 +75,7 @@ func _initialize() -> void:
 	lines.append("")
 	lines.append("| tier | levels | avg vehicles | avg/max reachable | reachable budget | solution range | avg forced | avg trap |")
 	lines.append("| --- | ---: | ---: | --- | ---: | --- | ---: | ---: |")
-	for tier in ["tutorial", "easy", "medium", "hard", "expert"]:
+	for tier in ["common", "uncommon", "rare", "epic", "legendary"]:
 		if not tier_stats.has(tier):
 			continue
 		var st: Dictionary = tier_stats[tier]

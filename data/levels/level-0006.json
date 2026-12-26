@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "rulesVersion": 2,
-  "id": "easy-09",
+  "id": "level-0006",
   "title": "Easy 09 — Double Decker Fleet",
-  "tier": "easy",
+  "tier": "uncommon",
   "colors": [
     "red",
     "blue",

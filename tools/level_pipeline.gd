@@ -30,11 +30,11 @@ const STRUCTURAL_OPTS: Dictionary = {
 }
 
 const TIER_DEFAULTS: Dictionary = {
-	"tutorial": {"waitingSlots": 3, "parkingBays": 4},
-	"easy": {"waitingSlots": 4, "parkingBays": 4},
-	"medium": {"waitingSlots": 4, "parkingBays": 5},
-	"hard": {"waitingSlots": 5, "parkingBays": 5},
-	"expert": {"waitingSlots": 5, "parkingBays": 6},
+	"common": {"waitingSlots": 3, "parkingBays": 4},
+	"uncommon": {"waitingSlots": 4, "parkingBays": 4},
+	"rare": {"waitingSlots": 4, "parkingBays": 5},
+	"epic": {"waitingSlots": 5, "parkingBays": 5},
+	"legendary": {"waitingSlots": 5, "parkingBays": 6},
 }
 
 
@@ -169,7 +169,7 @@ static func build_template_data(spec: Dictionary, caps: Dictionary, seed: int) -
 		for q in range(queues.size()):
 			pattern.append(q)
 
-	var tier: String = str(spec.get("tier", "easy"))
+	var tier: String = str(spec.get("tier", "uncommon"))
 	var defaults: Dictionary = TIER_DEFAULTS.get(tier, {"waitingSlots": 4, "parkingBays": 4})
 	var waiting_slots: int = int(spec.get("waitingSlots", defaults["waitingSlots"]))
 	var parking_bays: int = int(spec.get("parkingBays", defaults["parkingBays"]))

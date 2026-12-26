@@ -234,7 +234,7 @@ static func _validate_solver_metadata(level: LevelDef, initial: GameState, solut
 					"solver.metrics.%s stored %s differs from recomputed %s"
 					% [metric_key, str(stored_value), str(fresh_value)]
 				)
-		if level.tier != "tutorial":
+		if level.tier != "common":
 			var losing_states: int = int(stored_metrics.get("losingStates", 0))
 			if losing_states <= 0:
-				warnings.append("non-tutorial level has losingStates == 0")
+				warnings.append("non-common level has losingStates == 0")

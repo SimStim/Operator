@@ -20,6 +20,12 @@ var billboard_active: bool = true:
 			billboard_active = value
 			queue_redraw()
 
+var vault_available: bool = true:
+	set(value):
+		if vault_available != value:
+			vault_available = value
+			queue_redraw()
+
 var parking_shake_offset: Vector2 = Vector2.ZERO:
 	set(value):
 		parking_shake_offset = value
@@ -192,6 +198,8 @@ func _draw_frank_billboard(queue_rect: Rect2) -> void:
 
 
 func _draw_vault_door(queue_rect: Rect2) -> void:
+	if not vault_available:
+		return
 	var rect: Rect2 = BoardLayout.queue_vault_door_rect(queue_rect)
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return

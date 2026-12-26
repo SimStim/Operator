@@ -3,7 +3,7 @@
   "rulesVersion": 2,
   "id": "test-example",
   "title": "Test Example",
-  "tier": "tutorial",
+  "tier": "common",
   "colors": [
     "red",
     "blue",

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "rulesVersion": 2,
-  "id": "easy-05",
+  "id": "level-0004",
   "title": "Easy 05 — Twelve Buses",
-  "tier": "easy",
+  "tier": "common",
   "colors": [
     "red",
     "blue",

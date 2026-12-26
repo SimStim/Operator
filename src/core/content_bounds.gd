@@ -14,21 +14,21 @@ const PARKING_BAYS_MAX: int = 7
 ## shipped levels. Larger 20-30 vehicle candidates need the fallback strategy
 ## documented in docs/M4_MEASUREMENTS.md rather than these on-device budgets.
 const TIER_MAX_REACHABLE_STATES: Dictionary = {
-	"tutorial": 500,
-	"easy": 3000,
-	"medium": 12000,
-	"hard": 40000,
-	"expert": 60000,
+	"common": 500,
+	"uncommon": 3000,
+	"rare": 12000,
+	"epic": 40000,
+	"legendary": 60000,
 }
 
 ## Recommended per-tier design guidance (documented, not hard-rejected beyond
 ## the global bands above).
 const TIER_GUIDANCE: Dictionary = {
-	"tutorial": {"waitingSlots": [2, 4], "parkingBays": [4, 5]},
-	"easy": {"waitingSlots": [3, 5], "parkingBays": [4, 5]},
-	"medium": {"waitingSlots": [3, 6], "parkingBays": [4, 6]},
-	"hard": {"waitingSlots": [4, 6], "parkingBays": [5, 7]},
-	"expert": {"waitingSlots": [4, 7], "parkingBays": [5, 7]},
+	"common": {"waitingSlots": [2, 4], "parkingBays": [4, 5]},
+	"uncommon": {"waitingSlots": [3, 5], "parkingBays": [4, 5]},
+	"rare": {"waitingSlots": [3, 6], "parkingBays": [4, 6]},
+	"epic": {"waitingSlots": [4, 6], "parkingBays": [5, 7]},
+	"legendary": {"waitingSlots": [4, 7], "parkingBays": [5, 7]},
 }
 
 

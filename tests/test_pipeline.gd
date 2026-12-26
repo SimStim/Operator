@@ -44,7 +44,7 @@ static func run(t) -> void:
 			var m: Dictionary = val["level"].solver_metadata.get("metrics", {})
 			var reach: int = int(m.get("reachableStates", 0))
 			t.check(reach <= ContentBounds.max_reachable_states(val["level"].tier), "level within tier solver budget: %s" % str(spec["id"]))
-			if str(spec["tier"]) != "tutorial":
+			if str(spec["tier"]) != "common":
 				t.check(int(m.get("losingStates", 0)) > 0, "non-tutorial level has losing states: %s" % str(spec["id"]))
 			var lq: Dictionary = LevelPipeline.layout_quality(val["level"])
 			var nveh: int = val["level"].vehicles.size()
@@ -52,16 +52,16 @@ static func run(t) -> void:
 			t.check(int(lq.get("initialUnblocked", 99)) <= 4, "level starts with most buses blocked: %s" % str(spec["id"]))
 			var min_disp: int = int(lq.get("minDispatchesBeforeAllUnblocked", 0))
 			var tier_name: String = str(spec["tier"])
-			t.check(min_disp >= (4 if tier_name == "tutorial" else 5), "auto-finish cannot trigger after only 2-4 clicks: %s (min %d)" % [str(spec["id"]), min_disp])
-			t.check(nveh >= (8 if tier_name == "tutorial" else (10 if tier_name == "easy" else 16)), "level has more buses: %s" % str(spec["id"]))
+			t.check(min_disp >= (4 if tier_name == "common" else 5), "auto-finish cannot trigger after only 2-4 clicks: %s (min %d)" % [str(spec["id"]), min_disp])
+			t.check(nveh >= (8 if tier_name == "common" else (10 if tier_name == "uncommon" else 16)), "level has more buses: %s" % str(spec["id"]))
 			var total_tourists: int = val["level"].feed_stream.size()
 			t.check(total_tourists >= 24, "level has longer tourist feed: %s (%d)" % [str(spec["id"]), total_tourists])
-			if tier_name == "medium" or tier_name == "hard":
+			if tier_name == "rare" or tier_name == "epic":
 				t.check(min_disp >= 8, "medium/hard auto-finish delayed: %s (min %d)" % [str(spec["id"]), min_disp])
 				t.check(int(m.get("losingStates", 0)) >= 250, "medium/hard has many losing states: %s" % str(spec["id"]))
 				t.check(int(m.get("trapStates", 0)) >= 80, "medium/hard has many trap states: %s (%d)" % [str(spec["id"]), int(m.get("trapStates", 0))])
 				t.check(int(m.get("forcedStates", 0)) >= 35, "medium/hard has forced decisions: %s" % str(spec["id"]))
-			if tier_name == "hard":
+			if tier_name == "epic":
 				t.check(int(m.get("losingStates", 0)) >= 700, "hard has high losing-state density: %s (%d)" % [str(spec["id"]), int(m.get("losingStates", 0))])
 				t.check(int(m.get("trapStates", 0)) >= 300, "hard has high trap-state density: %s (%d)" % [str(spec["id"]), int(m.get("trapStates", 0))])
 				t.check(int(m.get("forcedStates", 0)) >= 350, "hard has many forced decisions: %s (%d)" % [str(spec["id"]), int(m.get("forcedStates", 0))])

@@ -47,9 +47,15 @@ func is_unlocked(level_id: String) -> bool:
 	# pre-campaign saves usable when new levels are inserted before old ones).
 	if is_solved(level_id) or bool(record_for(level_id).get("vaulted", false)):
 		return true
+	var entry: Dictionary = catalog.level_entry_at(idx)
+	var tier: String = str(entry.get("tier", ""))
+	# Each difficulty tier is its own path: its first level is always playable,
+	# and later levels unlock sequentially within the same tier.
 	for i in range(idx):
-		var entry: Dictionary = catalog.level_entry_at(i)
-		var rec: Dictionary = record_for(str(entry["id"]))
+		var earlier: Dictionary = catalog.level_entry_at(i)
+		if str(earlier.get("tier", "")) != tier:
+			continue
+		var rec: Dictionary = record_for(str(earlier["id"]))
 		if not (bool(rec.get("solved", false)) or bool(rec.get("vaulted", false))):
 			return false
 	return true

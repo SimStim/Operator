@@ -24,7 +24,7 @@ const UI = preload("res://src/presentation/ui_state.gd")
 const Geometry = preload("res://src/core/geometry.gd")
 
 const TYPES_PATH: String = "res://data/vehicle_types.json"
-const DEFAULT_LEVEL_PATH: String = "res://data/levels/tutorial-01.json"
+const DEFAULT_LEVEL_PATH: String = "res://data/levels/level-0001.json"
 
 signal state_changed
 signal sequence_finished
@@ -50,6 +50,7 @@ var _demo_idle_elapsed: float = 0.0
 const PASS_WAVE_SECONDS: float = 0.16
 const BOARDING_FLIGHT_SECONDS: float = 0.24
 const REFILL_FLIGHT_SECONDS: float = 0.16
+const DEMO_HIGHLIGHT_SECONDS: float = 0.65
 
 var _dispatch_queue: Array = []  # kept empty; actions apply immediately (non-blocking workflow)
 var _dispatch_processing: bool = false
@@ -233,6 +234,8 @@ func _load_level() -> void:
 	if demo_mode:
 		vault_available = true
 		overlay_view.set_vault_available(true)
+		if board_view != null:
+			board_view.vault_available = true
 
 	mode = UI.READY
 	run_outcome = GameState.OUTCOME_ONGOING
@@ -367,7 +370,7 @@ func _frank_billboard_at(pos: Vector2) -> bool:
 
 
 func _vault_door_at(pos: Vector2) -> bool:
-	if board_view == null or demo_mode:
+	if board_view == null or demo_mode or not vault_available:
 		return false
 	return board_view.vault_door_rect().grow(4.0).has_point(pos)
 
@@ -452,14 +455,14 @@ func _on_overlay_button(button: String) -> void:
 				_cancel_vault_confirm()
 			elif mode == UI.CONFIRM_FORFEIT:
 				_cancel_confirm(false)
-				_open_vault_confirm("vault_open")
+				_request_open_vault_screen()
 			elif mode == UI.SETTINGS:
 				_close_settings(false)
-				_open_vault_confirm("vault_open")
+				_request_open_vault_screen()
 			else:
-				_open_vault_confirm("vault_open")
+				_request_open_vault_screen()
 		"vault_door":
-			_open_vault_confirm("vault_door")
+			_request_vault_door()
 		"next":
 			_request_next_level()
 
@@ -490,6 +493,21 @@ func _handle_levels_button() -> void:
 	_on_back_pressed()
 
 
+func _run_needs_leave_confirm() -> bool:
+	## Leaving/vaulting only needs a forfeit confirmation while a run is in
+	## progress: before the first dispatch or after the level has fully settled
+	## (score saved / fail resolved) no confirmation is needed.
+	if run_timer == null:
+		return false
+	if run_timer.is_running() or run_timer.is_paused():
+		return true
+	if run_outcome != GameState.OUTCOME_ONGOING:
+		return false
+	if mode == UI.RESOLVING or mode == UI.AUTO_FINISHING:
+		return true
+	return false
+
+
 func _on_back_pressed() -> void:
 	if mode == UI.ABOUT:
 		_close_about()
@@ -507,6 +525,9 @@ func _on_back_pressed() -> void:
 		_cancel_vault_confirm()
 		return
 	if mode == UI.MENU or mode == UI.VAULTING:
+		return
+	if not _run_needs_leave_confirm():
+		_leave_level_to_select()
 		return
 	_preconfirm_mode = mode
 	_confirm_timer_was_running = run_timer.is_running()
@@ -535,6 +556,10 @@ func _cancel_confirm(allow_auto: bool = true) -> void:
 func _confirm_forfeit() -> void:
 	if mode != UI.CONFIRM_FORFEIT:
 		return
+	_leave_level_to_select()
+
+
+func _leave_level_to_select() -> void:
 	_abort_runtime_animations()
 	mode = UI.MENU
 	run_timer.stop()
@@ -557,6 +582,25 @@ func _confirm_forfeit() -> void:
 	_clear_result()
 	overlay_view.set_mode(mode)
 	level_select_requested.emit()
+
+
+func _request_open_vault_screen() -> void:
+	if mode != UI.READY and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING \
+			and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS:
+		return
+	if _run_needs_leave_confirm():
+		_open_vault_confirm("vault_open")
+	else:
+		_exit_run_to_vault_screen()
+
+
+func _request_vault_door() -> void:
+	if demo_mode or not vault_available:
+		return
+	if _run_needs_leave_confirm():
+		_open_vault_confirm("vault_door")
+	else:
+		_request_vault()
 
 
 func _open_vault_confirm(action: String = "vault_open") -> void:
@@ -722,6 +766,8 @@ func _refresh_level_record() -> void:
 	vault_available = not bool(level_record.get("solved", false))
 	if overlay_view != null:
 		overlay_view.set_vault_available(vault_available)
+	if board_view != null:
+		board_view.vault_available = vault_available
 
 
 func _restart_level() -> void:
@@ -746,6 +792,8 @@ func _restart_level() -> void:
 	if demo_mode:
 		vault_available = true
 		overlay_view.set_vault_available(true)
+		if board_view != null:
+			board_view.vault_available = true
 	_feedback_busy = false
 	last_feedback_kind = ""
 	_demo_idle_elapsed = 0.0
@@ -913,6 +961,9 @@ func _maybe_start_auto_resolution() -> void:
 	## arrival-triggered boarding cycles/animations have settled. While buses
 	## are still approaching or the player keeps tapping, it must not start.
 	if mode != UI.READY:
+		return
+	# Demo plays the witness one bus at a time so each move can be highlighted.
+	if demo_mode:
 		return
 	if _pending_terminal_outcome != -1 or run_outcome != GameState.OUTCOME_ONGOING:
 		return
@@ -1389,6 +1440,7 @@ func _start_auto_play() -> void:
 func _stop_auto_play() -> void:
 	if not demo_mode:
 		return
+	_clear_hint_highlight()
 	_auto_play_active = false
 	_demo_idle_elapsed = 0.0
 	_demo_playback_serial += 1
@@ -1412,6 +1464,18 @@ func _process_demo_idle(delta: float) -> void:
 		_start_auto_play()
 
 
+func _demo_highlight_before_dispatch(vehicle_id: String, serial: int) -> bool:
+	## Tutorial cue: reuse Call Frank's pulsing ring to show which bus is about
+	## to leave the garage, then let it move.
+	_set_hint_highlight(vehicle_id)
+	await _wait(DEMO_HIGHLIGHT_SECONDS)
+	if not demo_mode or not _auto_play_active or not is_inside_tree() \
+			or serial != _demo_playback_serial or mode != UI.READY:
+		_clear_hint_highlight()
+		return false
+	return true
+
+
 func _start_demo_playback(serial: int) -> void:
 	if not demo_mode or level == null:
 		return
@@ -1431,8 +1495,14 @@ func _start_demo_playback(serial: int) -> void:
 			var wit: Array[String] = Solver.witness(level, state, solver_cache)
 			if wit.is_empty():
 				break
+			var next_vid: String = str(wit[0])
+			if not await _demo_highlight_before_dispatch(next_vid, serial):
+				if not demo_mode or not _auto_play_active or serial != _demo_playback_serial:
+					return
+				await get_tree().process_frame
+				continue
 			_demo_internal_call = true
-			request_dispatch(str(wit[0]))
+			request_dispatch(next_vid)
 			_demo_internal_call = false
 			need_between_delay = true
 			await get_tree().process_frame
@@ -1686,7 +1756,8 @@ func _finish_vault() -> void:
 	overlay_view.set_mode(mode)
 	if did_vault:
 		level_vaulted.emit(lid)
-	vault_screen_requested.emit()
+	else:
+		vault_screen_requested.emit()
 
 
 func _finish_run(outcome: int) -> void:
@@ -1715,6 +1786,8 @@ func _finish_run(outcome: int) -> void:
 			vault_available = false
 			if overlay_view != null:
 				overlay_view.set_vault_available(false)
+			if board_view != null:
+				board_view.vault_available = false
 		if audio_service != null:
 			audio_service.play_cue("win")
 	elif outcome == GameState.OUTCOME_DEADLOCK_LOSS:
