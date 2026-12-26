@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "levels": [
     {
-      "id": "level-0003",
+      "id": "level-0004",
       "title": "Tutorial 01 — Scattered Start",
       "tier": "common",
       "colors": [
@@ -150,7 +150,7 @@
       }
     },
     {
-      "id": "level-0002",
+      "id": "level-0003",
       "title": "Tutorial 03 — Busy Queue",
       "tier": "common",
       "colors": [
@@ -229,9 +229,9 @@
       }
     },
     {
-      "id": "level-0009",
+      "id": "level-0011",
       "title": "Easy 01 — Scattered Ten",
-      "tier": "uncommon",
+      "tier": "rare",
       "colors": [
         "red",
         "blue",
@@ -315,9 +315,9 @@
       }
     },
     {
-      "id": "level-0005",
+      "id": "level-0007",
       "title": "Easy 02 — Three Queues",
-      "tier": "common",
+      "tier": "uncommon",
       "colors": [
         "red",
         "blue",
@@ -402,9 +402,9 @@
       }
     },
     {
-      "id": "level-0010",
+      "id": "level-0012",
       "title": "Easy 03 — Eleven Buses",
-      "tier": "uncommon",
+      "tier": "rare",
       "colors": [
         "red",
         "blue",
@@ -492,7 +492,7 @@
       }
     },
     {
-      "id": "level-0012",
+      "id": "level-0014",
       "title": "Easy 04 — Burst Feed",
       "tier": "rare",
       "colors": [
@@ -580,9 +580,9 @@
       }
     },
     {
-      "id": "level-0004",
+      "id": "level-0006",
       "title": "Easy 05 — Twelve Buses",
-      "tier": "common",
+      "tier": "uncommon",
       "colors": [
         "red",
         "blue",
@@ -675,7 +675,7 @@
       }
     },
     {
-      "id": "level-0018",
+      "id": "level-0020",
       "title": "Medium 01 — Scattered Eighteen",
       "tier": "epic",
       "colors": [
@@ -797,7 +797,7 @@
       }
     },
     {
-      "id": "level-0023",
+      "id": "level-0025",
       "title": "Medium 02 — Shuffled Eighteen",
       "tier": "legendary",
       "colors": [
@@ -918,7 +918,7 @@
       }
     },
     {
-      "id": "level-0021",
+      "id": "level-0023",
       "title": "Medium 03 — Deep Eighteen",
       "tier": "legendary",
       "colors": [
@@ -1041,7 +1041,7 @@
       }
     },
     {
-      "id": "level-0022",
+      "id": "level-0024",
       "title": "Medium 04 — Block Burst Eighteen",
       "tier": "legendary",
       "colors": [
@@ -1164,7 +1164,7 @@
       }
     },
     {
-      "id": "level-0011",
+      "id": "level-0013",
       "title": "Medium 05 — Sixteen Buses",
       "tier": "rare",
       "colors": [
@@ -1277,9 +1277,9 @@
       }
     },
     {
-      "id": "level-0019",
+      "id": "level-0021",
       "title": "Hard 01 — Trap Maze",
-      "tier": "epic",
+      "tier": "legendary",
       "colors": [
         "red",
         "blue",
@@ -1399,7 +1399,7 @@
       }
     },
     {
-      "id": "level-0015",
+      "id": "level-0017",
       "title": "Hard 02 — Forced Forest",
       "tier": "epic",
       "colors": [
@@ -1521,7 +1521,7 @@
       }
     },
     {
-      "id": "level-0020",
+      "id": "level-0022",
       "title": "Hard 03 — Deep Scatter",
       "tier": "legendary",
       "colors": [
@@ -1642,7 +1642,7 @@
       }
     },
     {
-      "id": "level-0016",
+      "id": "level-0018",
       "title": "Hard 04 — Sixteen Tangle",
       "tier": "epic",
       "colors": [
@@ -1755,9 +1755,9 @@
       }
     },
     {
-      "id": "level-0014",
+      "id": "level-0016",
       "title": "Hard 05 — Sixteen Snare",
-      "tier": "rare",
+      "tier": "epic",
       "colors": [
         "red",
         "blue",
@@ -1868,7 +1868,7 @@
       }
     },
     {
-      "id": "level-0007",
+      "id": "level-0009",
       "title": "Easy 06 — Minibus Fleet",
       "tier": "uncommon",
       "colors": [
@@ -1954,7 +1954,7 @@
       }
     },
     {
-      "id": "level-0008",
+      "id": "level-0010",
       "title": "Easy 07 — Coaster Fleet",
       "tier": "uncommon",
       "colors": [
@@ -2040,7 +2040,7 @@
       }
     },
     {
-      "id": "level-0013",
+      "id": "level-0015",
       "title": "Easy 08 — Long Bus Fleet",
       "tier": "rare",
       "colors": [
@@ -2126,7 +2126,7 @@
       }
     },
     {
-      "id": "level-0006",
+      "id": "level-0008",
       "title": "Easy 09 — Double Decker Fleet",
       "tier": "uncommon",
       "colors": [
@@ -2212,7 +2212,7 @@
       }
     },
     {
-      "id": "level-0017",
+      "id": "level-0019",
       "title": "Easy 10 — Wide Terminal",
       "tier": "epic",
       "colors": [

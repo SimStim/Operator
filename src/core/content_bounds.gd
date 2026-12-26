@@ -5,7 +5,7 @@ extends RefCounted
 ## Validator options {"enforce_content_bounds": false}.
 
 const WAITING_SLOTS_MIN: int = 2
-const WAITING_SLOTS_MAX: int = 7
+const WAITING_SLOTS_MAX: int = 16
 const PARKING_BAYS_MIN: int = 4
 const PARKING_BAYS_MAX: int = 7
 

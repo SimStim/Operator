@@ -71,17 +71,13 @@ func is_unlocked_index(index: int) -> bool:
 
 
 func main_path_entries() -> Array:
-	## Main level list hides vaulted levels (unsolved vaulted); solved levels
-	## remain visible with their solved/best state.
+	## Level explorer shows every catalog level; vaulted levels stay visible
+	## (marked/not selectable) rather than disappearing from the list.
 	var out: Array = []
 	if catalog == null:
 		return out
 	for i in range(catalog.count()):
-		var entry: Dictionary = catalog.level_entry_at(i)
-		var lid: String = str(entry["id"])
-		if is_vaulted(lid):
-			continue
-		out.append(entry)
+		out.append(catalog.level_entry_at(i))
 	return out
 
 

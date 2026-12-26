@@ -13,10 +13,13 @@ const TERMINAL_HEADING_DEG: float = 225.0
 const TERMINAL_ENTRY_HEADING_DEG: float = 180.0
 const TERMINAL_EXIT_HEADING_DEG: float = 180.0
 const TERMINAL_ANGLE_RAD: float = PI * 0.25
-## Fixed logical diameter for every queue tourist (M5 behavior fix): queue
-## columns do not shrink tokens as the feed grows; overflow simply stays out
-## of the visible queue area above the billboard/tokens rect.
-const QUEUE_TOKEN_DIAMETER: float = 22.0
+## Widest frozen bus footprint is the double-decker (330 x 110). The approach
+## lane targets that width +25% so a single bus fits vertically.
+const MAX_BUS_WIDTH: float = 110.0
+const LANE_HEIGHT: float = MAX_BUS_WIDTH * 1.25
+## Fixed logical diameter for every queue tourist: queue columns do not shrink
+## tokens as the feed grows; overflow simply stays out of view at the top.
+const QUEUE_TOKEN_DIAMETER: float = 44.0
 
 
 static func layout_metrics(board_size: Vector2) -> Dictionary:
@@ -26,8 +29,14 @@ static func layout_metrics(board_size: Vector2) -> Dictionary:
 	var gap: float = clampf(h * 0.011, 8.0, 16.0)
 	var top_bar: float = clampf(h * 0.065, 40.0, 78.0)
 	var queue_h: float = h * 0.215
-	var waiting_h: float = h * 0.12
-	var parking_h: float = h * 0.20
+	var waiting_h: float = h * 0.055
+	# Keep the platform zone height identical to the old terminal layout while
+	# trading waiting-row height for a full bus-width approach lane.
+	var lane_gap: float = clampf(gap * 0.5, 4.0, 10.0)
+	var old_parking_h: float = h * 0.20
+	var old_lane_h: float = clampf(old_parking_h * 0.18, 26.0, 52.0)
+	var platform_zone_h: float = max(1.0, old_parking_h - old_lane_h - lane_gap)
+	var parking_h: float = platform_zone_h + lane_gap + LANE_HEIGHT
 	var y: float = top_bar + margin * 0.25
 	var queue_rect := Rect2(margin, y, w - margin * 2.0, queue_h)
 	var waiting_rect := Rect2(margin, queue_rect.end.y + gap, w - margin * 2.0, waiting_h)
@@ -91,7 +100,7 @@ static func garage_vehicle_visual_rect(
 static func parking_bay_layout(parking_rect: Rect2, parking_bays: int, gap: float) -> Dictionary:
 	## Single horizontal row of angled platforms above a drive lane.
 	var p: int = max(1, parking_bays)
-	var lane_h: float = clampf(parking_rect.size.y * 0.18, 26.0, 52.0)
+	var lane_h: float = minf(LANE_HEIGHT, maxf(1.0, parking_rect.size.y - 1.0))
 	var platform_h: float = max(1.0, parking_rect.size.y - lane_h)
 	var bay_w: float = (parking_rect.size.x - gap * float(p - 1)) / float(p)
 	var lane_gap: float = clampf(gap * 0.5, 4.0, 10.0)
@@ -218,12 +227,29 @@ static func parking_vehicle_rect(parking_rect: Rect2, parking_bays: int, gap: fl
 
 static func waiting_slot_rect(waiting_rect: Rect2, waiting_slots: int, gap: float, slot: int) -> Rect2:
 	var w_count: int = max(1, waiting_slots)
-	var slot_w: float = (waiting_rect.size.x - gap * float(w_count - 1)) / float(w_count)
+	var safe_slot: int = clampi(slot, 0, w_count - 1)
+	if w_count <= 14:
+		var single_w: float = (waiting_rect.size.x - gap * float(w_count - 1)) / float(w_count)
+		return Rect2(
+			waiting_rect.position.x + float(safe_slot) * (single_w + gap),
+			waiting_rect.position.y,
+			single_w,
+			waiting_rect.size.y
+		)
+	# More than 14 slots: split into two rows inside the same vertical space.
+	var cols: int = int(ceil(float(w_count) / 2.0))
+	var row_gap: float = clampf(gap * 0.35, 3.0, 6.0)
+	var slot_h: float = max(1.0, (waiting_rect.size.y - row_gap) / 2.0)
+	var slot_w: float = max(1.0, (waiting_rect.size.x - gap * float(cols - 1)) / float(cols))
+	var row: int = safe_slot / cols
+	var col: int = safe_slot % cols
+	var row_count: int = cols if row == 0 else w_count - cols
+	var centered_offset: float = float(cols - row_count) * 0.5
 	return Rect2(
-		waiting_rect.position.x + float(slot) * (slot_w + gap),
-		waiting_rect.position.y,
+		waiting_rect.position.x + (float(col) + centered_offset) * (slot_w + gap),
+		waiting_rect.position.y + float(row) * (slot_h + row_gap),
 		slot_w,
-		waiting_rect.size.y
+		slot_h
 	)
 
 
@@ -260,14 +286,9 @@ static func queue_vault_door_rect(queue_rect: Rect2) -> Rect2:
 
 
 static func queue_tokens_rect(queue_rect: Rect2) -> Rect2:
-	## Tourist columns occupy the area below the billboard/vault-door row.
-	var header: Dictionary = queue_header_rects(queue_rect)
-	var billboard: Rect2 = header["billboard"]
-	var vault_door: Rect2 = header["vault_door"]
-	var bottom: float = maxf(billboard.end.y, vault_door.end.y)
-	var post_gap: float = clampf(queue_rect.size.y * 0.06, 10.0, 16.0)
-	var top: float = bottom + post_gap
-	return Rect2(queue_rect.position.x, top, queue_rect.size.x, max(1.0, queue_rect.end.y - top - 2.0))
+	## Tourist columns run the full queue panel height (just below the top
+	## menu); the billboard/vault-door header simply overlaps the upper part.
+	return Rect2(queue_rect.position.x, queue_rect.position.y, queue_rect.size.x, max(1.0, queue_rect.size.y - 2.0))
 
 
 static func queue_column_rect(queue_rect: Rect2, queue_count: int, gap: float, queue_index: int) -> Rect2:

@@ -36,6 +36,7 @@ var progression: RefCounted = null
 var save_store: RefCounted = null
 var vault_mode: bool = false
 var settings_open: bool = false
+var _about_returns_to_settings: bool = false
 var settings_overlay: Control = null
 var idle_timeout_seconds: float = AUTO_PLAY_IDLE_SECONDS
 var selected_tier: String = "common"
@@ -45,6 +46,7 @@ var _entries: Array = []
 var _pointer_down: bool = false
 var _pointer_dragged: bool = false
 var _pointer_start: Vector2 = Vector2.ZERO
+var _license_drag_last_y: float = 0.0
 var _android_back_guard_until_ms: int = 0
 var _app_paused: bool = false
 
@@ -67,6 +69,7 @@ func bind(p_catalog: RefCounted, p_progression: RefCounted, p_vault_mode: bool =
 	save_store = p_save_store
 	vault_mode = p_vault_mode
 	settings_open = false
+	_about_returns_to_settings = false
 	if settings_overlay != null:
 		settings_overlay.visible = false
 	_idle_elapsed = 0.0
@@ -110,6 +113,7 @@ func _sync_settings_overlay() -> void:
 
 func _open_settings() -> void:
 	settings_open = true
+	_about_returns_to_settings = false
 	_reset_idle()
 	if settings_overlay != null:
 		_sync_settings_overlay()
@@ -120,6 +124,7 @@ func _open_settings() -> void:
 
 func _close_settings() -> void:
 	settings_open = false
+	_about_returns_to_settings = false
 	_reset_idle()
 	if settings_overlay != null:
 		settings_overlay.visible = false
@@ -127,9 +132,21 @@ func _close_settings() -> void:
 	queue_redraw()
 
 
+func _open_about_direct() -> void:
+	settings_open = true
+	_about_returns_to_settings = false
+	_reset_idle()
+	if settings_overlay != null:
+		settings_overlay.set_mode(UI.ABOUT)
+		settings_overlay.visible = true
+		settings_overlay.queue_redraw()
+	queue_redraw()
+
+
 func _show_about_overlay() -> void:
 	if settings_overlay == null:
 		return
+	_about_returns_to_settings = true
 	settings_overlay.set_mode(UI.ABOUT)
 	settings_overlay.queue_redraw()
 
@@ -137,9 +154,17 @@ func _show_about_overlay() -> void:
 func _show_settings_overlay() -> void:
 	if settings_overlay == null:
 		return
+	_about_returns_to_settings = false
 	_sync_settings_overlay()
 	settings_overlay.visible = true
 	settings_overlay.queue_redraw()
+
+
+func _close_about_overlay() -> void:
+	if _about_returns_to_settings:
+		_show_settings_overlay()
+	else:
+		_close_settings()
 
 
 func _toggle_setting(key: String) -> void:
@@ -293,10 +318,10 @@ func _header_vault_radius() -> float:
 
 
 func _header_levels_center() -> Vector2:
-	## Persistent Choose Level button next to the top-left Vault.
+	## Level explorer button centred between Vault (left) and the centre slot.
 	var m: Dictionary = _metrics()
-	var r: float = float(m["hud_radius"])
-	return Vector2(float(m["margin"]) + r * 3.0 + float(m["gap"]) * 0.5, _header_center_y())
+	var center_slot := Vector2(float(m["w"]) * 0.5, _header_center_y())
+	return (_header_vault_center() + center_slot) * 0.5
 
 
 func _header_settings_center() -> Vector2:
@@ -304,6 +329,13 @@ func _header_settings_center() -> Vector2:
 	var m: Dictionary = _metrics()
 	var r: float = float(m["hud_radius"])
 	return Vector2(float(m["w"]) - float(m["margin"]) - r, _header_center_y())
+
+
+func _header_about_center() -> Vector2:
+	## About button centred between the centre slot and Settings (right).
+	var m: Dictionary = _metrics()
+	var center_slot := Vector2(float(m["w"]) * 0.5, _header_center_y())
+	return (center_slot + _header_settings_center()) * 0.5
 
 
 func tier_tab_rect(tier_index: int) -> Rect2:
@@ -382,6 +414,8 @@ func button_at(pos: Vector2) -> String:
 	var r: float = float(m["hud_radius"])
 	if _hud_square_rect(_header_settings_center(), r * 1.15).has_point(pos):
 		return "settings"
+	if _hud_square_rect(_header_about_center(), r * 1.15).has_point(pos):
+		return "about"
 	var vr: float = _header_vault_radius()
 	if _hud_square_rect(_header_vault_center(), vr * 1.15).has_point(pos):
 		return "vault"
@@ -442,7 +476,10 @@ func _notification(what: int) -> void:
 			_android_back_guard_until_ms = now_ms + 180
 		if settings_open:
 			if settings_overlay != null and settings_overlay.mode == UI.ABOUT:
-				_show_settings_overlay()
+				if settings_overlay.about_license_open:
+					settings_overlay.close_about_license()
+				else:
+					_close_about_overlay()
 			else:
 				_close_settings()
 		elif vault_mode:
@@ -455,8 +492,74 @@ func _notification(what: int) -> void:
 		_reset_idle()
 
 
+func _handle_about_license_input(event: InputEvent) -> bool:
+	if not settings_open or settings_overlay == null \
+			or settings_overlay.mode != UI.ABOUT or not settings_overlay.about_license_open:
+		return false
+	var scroll_step: float = float(Palette.BODY_FONT_SIZE) * 2.0
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			settings_overlay.scroll_about_license(-scroll_step)
+			return true
+		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			settings_overlay.scroll_about_license(scroll_step)
+			return true
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_pointer_down = true
+				_pointer_dragged = false
+				_pointer_start = mb.position
+				_license_drag_last_y = mb.position.y
+			elif _pointer_down:
+				_pointer_down = false
+				var was_drag: bool = _pointer_dragged
+				_pointer_dragged = false
+				if not was_drag:
+					_handle_pointer(mb.position)
+			return true
+	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		if _pointer_down and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			_license_drag_update(mm.position)
+		return _pointer_down
+	elif event is InputEventScreenTouch:
+		var st: InputEventScreenTouch = event
+		if st.pressed:
+			_pointer_down = true
+			_pointer_dragged = false
+			_pointer_start = st.position
+			_license_drag_last_y = st.position.y
+		elif _pointer_down:
+			_pointer_down = false
+			var was_drag2: bool = _pointer_dragged
+			_pointer_dragged = false
+			if not was_drag2:
+				_handle_pointer(st.position)
+		return true
+	elif event is InputEventScreenDrag:
+		var sd: InputEventScreenDrag = event
+		if _pointer_down:
+			_license_drag_update(sd.position)
+		return true
+	return false
+
+
+func _license_drag_update(pos: Vector2) -> void:
+	if _pointer_start.distance_to(pos) > 10.0:
+		_pointer_dragged = true
+	if _pointer_dragged:
+		var dy: float = _license_drag_last_y - pos.y
+		settings_overlay.scroll_about_license(dy)
+		_license_drag_last_y = pos.y
+
+
 func _input(event: InputEvent) -> void:
 	_reset_idle()
+	if _handle_about_license_input(event):
+		if is_inside_tree() and get_viewport() != null:
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if settings_open:
@@ -511,7 +614,10 @@ func _input(event: InputEvent) -> void:
 		if key.pressed and not key.echo and (key.keycode == KEY_ESCAPE or key.is_action_pressed("ui_cancel")):
 			if settings_open:
 				if settings_overlay != null and settings_overlay.mode == UI.ABOUT:
-					_show_settings_overlay()
+					if settings_overlay.about_license_open:
+						settings_overlay.close_about_license()
+					else:
+						_close_about_overlay()
 				else:
 					_close_settings()
 			elif vault_mode:
@@ -534,13 +640,20 @@ func _handle_pointer(pos: Vector2) -> void:
 			"settings_about":
 				_show_about_overlay()
 			"about_close":
-				_show_settings_overlay()
+				_close_about_overlay()
+			"about_license":
+				settings_overlay.open_about_license()
+			"about_license_close":
+				settings_overlay.close_about_license()
 			"settings_close":
 				_close_settings()
 		return
 	var button: String = button_at(pos)
 	if button == "settings":
 		_open_settings()
+		return
+	if button == "about":
+		_open_about_direct()
 		return
 	if button.begins_with("tier:"):
 		select_tier(button.substr(5))
@@ -572,7 +685,8 @@ func _handle_pointer(pos: Vector2) -> void:
 		return
 	var entry: Dictionary = visible[idx]
 	var lid: String = str(entry["id"])
-	if vault_mode or (progression != null and progression.is_unlocked(lid)):
+	var vaulted: bool = progression != null and progression.is_vaulted(lid)
+	if vault_mode or (progression != null and progression.is_unlocked(lid) and not vaulted):
 		level_selected.emit(lid)
 
 
@@ -594,6 +708,7 @@ func _draw() -> void:
 	var count: int = progression.vault_count() if progression != null else 0
 	_draw_vault_button(_header_vault_center(), _header_vault_radius(), count)
 	_draw_levels_button(_header_levels_center(), float(m["hud_radius"]))
+	_draw_about_button(_header_about_center(), float(m["hud_radius"]))
 	_draw_settings_button(_header_settings_center(), float(m["hud_radius"]))
 	_draw_tier_tabs(m)
 	if visible.is_empty():
@@ -623,7 +738,7 @@ func _draw_tier_tabs(m: Dictionary) -> void:
 			draw_circle(pc, pip_r, Color(tier_color, alpha))
 		if font != null:
 			var label: String = str(TIER_LABELS.get(tier_name, tier_name.capitalize()))
-			var font_size: int = int(clampf(rect.size.y * 0.28, 11.0, 19.0))
+			var font_size: int = Palette.BODY_FONT_SIZE
 			var ts: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 			draw_string(font, Vector2(rect.get_center().x - ts.x * 0.5, rect.position.y + rect.size.y * 0.78),
 				label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(tier_color, alpha))
@@ -641,7 +756,7 @@ func _draw_pager(m: Dictionary) -> void:
 	var font: Font = ThemeDB.fallback_font
 	if font != null:
 		var text: String = str(page_index + 1) + "/" + str(pages)
-		var font_size: int = int(clampf(r * 0.95, 16.0, 28.0))
+		var font_size: int = Palette.BODY_FONT_SIZE
 		var ts: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		draw_string(font, Vector2(float(m["w"]) * 0.5 - ts.x * 0.5, _pager_center_y() + ts.y * 0.32),
 			text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.WHITE)
@@ -671,6 +786,17 @@ func _draw_levels_button(center: Vector2, radius: float) -> void:
 		for iy in range(-1, 2, 2):
 			var cc: Vector2 = center + Vector2(float(ix) * off, float(iy) * off)
 			draw_rect(Rect2(cc - Vector2(s, s) * 0.5, Vector2(s, s)), Palette.WHITE, true)
+
+
+func _draw_about_button(center: Vector2, radius: float) -> void:
+	var rect := Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
+	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95), Palette.BORDER, int(radius * 0.45), 2)
+	var color: Color = Palette.WHITE
+	var r: float = radius * 0.48
+	var w: float = max(2.2, r * 0.18)
+	draw_arc(center, r * 0.82, 0.0, TAU, 28, color, w, true)
+	draw_circle(center + Vector2(0.0, -r * 0.34), max(1.8, r * 0.13), color)
+	draw_line(center + Vector2(0.0, -r * 0.06), center + Vector2(0.0, r * 0.48), color, max(2.4, r * 0.20), true)
 
 
 func _draw_settings_button(center: Vector2, radius: float) -> void:
@@ -733,13 +859,15 @@ func _draw_card(display_index: int) -> void:
 	var lid: String = str(entry["id"])
 	var rec: Dictionary = progression.record_for(lid) if progression != null else {}
 	var unlocked: bool = vault_mode or (progression != null and progression.is_unlocked(lid))
+	var vaulted: bool = progression != null and progression.is_vaulted(lid)
+	var selectable: bool = vault_mode or (unlocked and not vaulted)
 	var solved: bool = bool(rec.get("solved", false))
 	var best: int = progression.best_score(lid) if progression != null else 0
 	var rect: Rect2 = card_rect_for_index(display_index)
-	var alpha: float = 1.0 if unlocked else 0.42
+	var alpha: float = 1.0 if selectable else 0.42
 	var tier_color: Color = TIER_COLORS.get(str(entry.get("tier", "")), Palette.WHITE)
-	var fill: Color = Palette.PANEL_LIGHT.lerp(tier_color, 0.10) if unlocked else Palette.PANEL.lerp(tier_color, 0.04)
-	var border: Color = Color(tier_color, 1.0 if solved else (0.82 if unlocked else 0.34))
+	var fill: Color = Palette.PANEL_LIGHT.lerp(tier_color, 0.10) if selectable else Palette.PANEL.lerp(tier_color, 0.04)
+	var border: Color = Color(tier_color, 1.0 if solved else (0.82 if selectable else 0.34))
 	_draw_box(rect, Color(fill, 0.96), border, 16, 3 if solved else 2)
 	var font: Font = ThemeDB.fallback_font
 	var level_number: int = _category_level_number(entry)
@@ -752,7 +880,7 @@ func _draw_card(display_index: int) -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, -1, big_font, content_color)
 	var card_min: float = min(rect.size.x, rect.size.y)
 	var info_r: float = clampf(card_min * 0.062, 6.5, 12.0)
-	var info_font: int = int(clampf(card_min * 0.125, 12.0, 22.0))
+	var info_font: int = Palette.BODY_FONT_SIZE
 	var info_color: Color = Color(Palette.WHITE, alpha * 0.92)
 	var top_y: float = rect.position.y + clampf(rect.size.y * 0.145, 18.0, 25.0)
 	var item_pad: float = clampf(rect.size.x * 0.065, 12.0, 18.0)
@@ -781,14 +909,14 @@ func _draw_card(display_index: int) -> void:
 		var check_c := Vector2(rect.position.x + item_pad + mark_r, bottom_y)
 		_draw_check_icon(check_c, mark_r, content_color)
 		if best > 0 and font != null:
-			var score_font: int = int(clampf(card_min * 0.125, 12.0, 22.0))
+			var score_font: int = Palette.BODY_FONT_SIZE
 			draw_string(font, Vector2(check_c.x + mark_r * 1.65, bottom_y + score_font * 0.34), str(best),
 				HORIZONTAL_ALIGNMENT_LEFT, -1, score_font, content_color)
-	# Bottom-right: lock for locked levels, vault emblem in the Vault listing.
-	if not unlocked:
+	# Bottom-right: lock for locked levels, vault emblem for vaulted levels.
+	if not unlocked and not vault_mode and not vaulted:
 		_draw_lock_icon(Vector2(rect.end.x - item_pad - mark_r, bottom_y), mark_r, Color(Palette.WHITE, alpha))
-	elif vault_mode and not solved:
-		_draw_vault_emblem(Vector2(rect.end.x - item_pad - mark_r, bottom_y), clampf(card_min * 0.070, 7.0, 13.0), alpha * 0.85)
+	elif vaulted and not solved:
+		_draw_vault_emblem(Vector2(rect.end.x - item_pad - mark_r, bottom_y), clampf(card_min * 0.070, 7.0, 13.0), 0.85 if vault_mode else 0.75)
 
 
 func _draw_empty_state() -> void:

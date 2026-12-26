@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "rulesVersion": 2,
   "id": "level-0007",
-  "title": "Easy 06 — Minibus Fleet",
+  "title": "Easy 02 — Three Queues",
   "tier": "uncommon",
   "colors": [
     "red",
@@ -10,56 +10,46 @@
     "green"
   ],
   "garage": {
-    "width": 1200,
-    "height": 850
+    "width": 1000,
+    "height": 700
   },
   "feed": {
     "pattern": [
       0,
-      1
+      1,
+      2
     ],
     "queues": [
       [
         "red",
-        "blue",
-        "green",
-        "green",
-        "red",
-        "blue",
-        "blue",
-        "red",
-        "blue",
-        "blue",
         "red",
         "red",
         "blue",
         "green",
         "red",
-        "blue",
-        "red",
-        "red",
-        "blue",
-        "red",
-        "red",
-        "blue",
-        "red",
-        "green",
-        "blue",
-        "green",
-        "blue",
-        "blue",
-        "red",
         "green",
         "red",
-        "red",
-        "red",
-        "green",
-        "red",
-        "green",
         "blue",
         "green",
+        "green",
         "red",
+        "blue",
         "red"
+      ],
+      [
+        "green",
+        "red",
+        "red",
+        "blue",
+        "blue",
+        "blue",
+        "red",
+        "green",
+        "red",
+        "green",
+        "blue",
+        "red",
+        "green"
       ],
       [
         "green",
@@ -67,238 +57,206 @@
         "green",
         "red",
         "green",
-        "red",
-        "green",
         "green",
         "blue",
-        "red",
-        "green",
-        "green",
-        "green",
-        "red",
-        "blue",
-        "red",
-        "red",
-        "green",
-        "red",
-        "red",
-        "red",
-        "green",
-        "green",
         "red",
         "blue",
         "blue",
         "red",
         "red",
-        "blue",
-        "red",
-        "blue",
-        "red",
-        "blue",
-        "green",
-        "blue",
-        "blue",
-        "blue",
-        "green",
-        "green",
-        "green"
+        "blue"
       ]
     ]
   },
-  "waitingSlots": 5,
-  "parkingBays": 5,
+  "waitingSlots": 4,
+  "parkingBays": 4,
   "vehicles": [
     {
       "id": "v0",
-      "type": "minibus",
+      "type": "car",
       "color": "red",
-      "capacity": 8,
+      "capacity": 4,
       "exitPaths": [
-        "v5"
+        "v1"
       ],
       "pose": {
-        "x": 292,
-        "y": 362,
-        "angle": 222,
-        "length": 210,
-        "width": 85
+        "x": 656,
+        "y": 479,
+        "angle": 203,
+        "length": 170,
+        "width": 75
       }
     },
     {
       "id": "v1",
-      "type": "minibus",
-      "color": "red",
-      "capacity": 8,
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
       "exitPaths": [
-        "v4",
-        "v8"
+        "v2"
       ],
       "pose": {
-        "x": 981,
-        "y": 689,
-        "angle": 273,
-        "length": 210,
-        "width": 85
+        "x": 224,
+        "y": 321,
+        "angle": 93,
+        "length": 170,
+        "width": 75
       }
     },
     {
       "id": "v2",
-      "type": "minibus",
-      "color": "red",
-      "capacity": 8,
-      "exitPaths": [],
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
+      "exitPaths": [
+        "v8"
+      ],
       "pose": {
-        "x": 230,
-        "y": 663,
-        "angle": 56,
-        "length": 210,
-        "width": 85
+        "x": 209,
+        "y": 520,
+        "angle": 55,
+        "length": 170,
+        "width": 75
       }
     },
     {
       "id": "v3",
-      "type": "minibus",
+      "type": "car",
       "color": "red",
-      "capacity": 8,
+      "capacity": 4,
       "exitPaths": [
+        "v0",
+        "v4",
         "v5"
       ],
       "pose": {
-        "x": 489,
-        "y": 357,
-        "angle": 232,
-        "length": 210,
-        "width": 85
+        "x": 779,
+        "y": 125,
+        "angle": 112,
+        "length": 170,
+        "width": 75
       }
     },
     {
       "id": "v4",
-      "type": "minibus",
+      "type": "car",
       "color": "blue",
-      "capacity": 8,
-      "exitPaths": [
-        "v5",
-        "v6"
-      ],
+      "capacity": 4,
+      "exitPaths": [],
       "pose": {
-        "x": 889,
-        "y": 278,
-        "angle": 191,
-        "length": 210,
-        "width": 85
+        "x": 551,
+        "y": 570,
+        "angle": 6,
+        "length": 170,
+        "width": 75
       }
     },
     {
       "id": "v5",
-      "type": "minibus",
-      "color": "blue",
-      "capacity": 8,
+      "type": "car",
+      "color": "green",
+      "capacity": 4,
       "exitPaths": [],
       "pose": {
-        "x": 164,
-        "y": 191,
-        "angle": 167,
-        "length": 210,
-        "width": 85
+        "x": 779,
+        "y": 357,
+        "angle": 51,
+        "length": 170,
+        "width": 75
       }
     },
     {
       "id": "v6",
-      "type": "minibus",
-      "color": "blue",
-      "capacity": 8,
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
       "exitPaths": [
-        "v0",
-        "v3"
+        "v5",
+        "v9"
       ],
       "pose": {
-        "x": 632,
-        "y": 252,
-        "angle": 168,
-        "length": 210,
-        "width": 85
+        "x": 144,
+        "y": 153,
+        "angle": 12,
+        "length": 170,
+        "width": 75
       }
     },
     {
       "id": "v7",
-      "type": "minibus",
-      "color": "green",
-      "capacity": 8,
+      "type": "car",
+      "color": "blue",
+      "capacity": 4,
       "exitPaths": [
+        "v3",
         "v9"
       ],
       "pose": {
-        "x": 728,
-        "y": 458,
-        "angle": 100,
-        "length": 210,
-        "width": 85
+        "x": 899,
+        "y": 194,
+        "angle": 203,
+        "length": 170,
+        "width": 75
       }
     },
     {
       "id": "v8",
-      "type": "minibus",
+      "type": "car",
       "color": "green",
-      "capacity": 8,
-      "exitPaths": [
-        "v4",
-        "v6"
-      ],
+      "capacity": 4,
+      "exitPaths": [],
       "pose": {
-        "x": 1023,
-        "y": 519,
-        "angle": 226,
-        "length": 210,
-        "width": 85
+        "x": 341,
+        "y": 572,
+        "angle": 84,
+        "length": 170,
+        "width": 75
       }
     },
     {
       "id": "v9",
-      "type": "minibus",
-      "color": "green",
-      "capacity": 8,
-      "exitPaths": [
-        "v3",
-        "v5"
-      ],
+      "type": "car",
+      "color": "red",
+      "capacity": 4,
+      "exitPaths": [],
       "pose": {
-        "x": 738,
-        "y": 718,
-        "angle": 231,
-        "length": 210,
-        "width": 85
+        "x": 461,
+        "y": 127,
+        "angle": 274,
+        "length": 170,
+        "width": 75
       }
     }
   ],
-  "contentHash": "afec50c207aa286c0cc9173b0bfbf1533d8a62d163c45c5142e38ec04e64f53d",
+  "contentHash": "2d9a3c36d7fa31dd666351c844704e93927be057716c9e62e49c231bc00a5e1e",
   "solver": {
     "solvedWithRulesVersion": 2,
     "winnable": true,
     "witness": [
-      "v2",
+      "v4",
       "v5",
+      "v8",
+      "v9",
+      "v2",
+      "v1",
       "v0",
       "v3",
-      "v9",
       "v6",
-      "v4",
-      "v7",
-      "v8",
-      "v1"
+      "v7"
     ],
-    "solutionCount": "200",
+    "solutionCount": "664",
     "solutionCountCapped": false,
     "metrics": {
-      "legalFirstMoves": 2,
-      "winningFirstMoves": 2,
+      "legalFirstMoves": 4,
+      "winningFirstMoves": 4,
       "losingFirstMoves": 0,
-      "reachableStates": 93,
-      "winningStates": 81,
-      "losingStates": 12,
-      "decisionStates": 80,
-      "forcedStates": 31,
-      "trapStates": 10,
-      "autoFinishStates": 9,
+      "reachableStates": 160,
+      "winningStates": 140,
+      "losingStates": 20,
+      "decisionStates": 139,
+      "forcedStates": 44,
+      "trapStates": 13,
+      "autoFinishStates": 5,
       "maxSolutionDepth": 10
     }
   }

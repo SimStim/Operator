@@ -7,6 +7,7 @@ const SaveStore = preload("res://src/app/save_store.gd")
 const LevelCatalog = preload("res://src/app/level_catalog.gd")
 const Progression = preload("res://src/app/progression.gd")
 const LevelSelectView = preload("res://src/presentation/level_select_view.gd")
+const LevelLoadingView = preload("res://src/presentation/loading_view.gd")
 const GameState = preload("res://src/core/game_state.gd")
 
 const LEVEL_SCREEN_SCENE: String = "res://src/presentation/level_screen.tscn"
@@ -19,6 +20,7 @@ var progression: RefCounted = null
 var current_view: Control = null
 var level_screen: Control = null
 var active_level_id: String = ""
+var _open_serial: int = 0
 
 
 func _ready() -> void:
@@ -43,6 +45,7 @@ func _clear_current() -> void:
 
 
 func _show_level_select() -> void:
+	_open_serial += 1
 	_clear_current()
 	active_level_id = ""
 	var view = LevelSelectView.new()
@@ -56,6 +59,7 @@ func _show_level_select() -> void:
 
 
 func _show_vault() -> void:
+	_open_serial += 1
 	_clear_current()
 	active_level_id = ""
 	var view = LevelSelectView.new()
@@ -70,10 +74,27 @@ func _show_vault() -> void:
 func _open_level(level_id: String) -> void:
 	if catalog == null or not catalog.has_level(level_id):
 		return
+	_open_serial += 1
+	var serial: int = _open_serial
+	_clear_current()
+	active_level_id = ""
+	var loading: Control = LevelLoadingView.new()
+	current_view = loading
+	add_child(loading)
+	loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Two frames guarantee the transition is rendered at least once before the
+	# synchronous LevelScreen construction blocks the main thread.
+	await get_tree().process_frame
+	if serial != _open_serial or not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if serial != _open_serial or not is_inside_tree():
+		return
 	_clear_current()
 	var scene: Control = load(LEVEL_SCREEN_SCENE).instantiate()
 	scene.level_path = catalog.level_path(level_id)
 	scene.save_store_override = save_store
+	scene.progression_override = progression
 	level_screen = scene
 	current_view = scene
 	active_level_id = level_id
@@ -92,6 +113,7 @@ func _show_demo() -> void:
 	## writes; player can exit at any time via Android Back/restart/settings.
 	if catalog == null:
 		return
+	_open_serial += 1
 	var demo_id: String = "level-0001"
 	if not catalog.has_level(demo_id):
 		var first: Dictionary = catalog.level_entry_at(0)
@@ -102,6 +124,7 @@ func _show_demo() -> void:
 	var scene: Control = load(LEVEL_SCREEN_SCENE).instantiate()
 	scene.level_path = catalog.level_path(demo_id)
 	scene.save_store_override = save_store
+	scene.progression_override = progression
 	scene.demo_mode = true
 	level_screen = scene
 	current_view = scene

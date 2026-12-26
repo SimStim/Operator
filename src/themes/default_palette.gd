@@ -30,6 +30,7 @@ const PANEL: Color = Color("#1d252e")
 const PANEL_LIGHT: Color = Color("#26313d")
 const BORDER: Color = Color("#3a4857")
 const WHITE: Color = Color("#ffffff")
+const BODY_FONT_SIZE: int = 22
 
 
 static func ink(color_id: String) -> Color:

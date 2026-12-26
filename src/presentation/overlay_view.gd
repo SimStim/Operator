@@ -8,6 +8,30 @@ const AssetArt = preload("res://src/presentation/asset_art.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 
 const VAULT_WARNING_TEXT: String = "Entering the Vault will forfeit the current level."
+const GODOT_LICENSE_TITLE: String = "Godot Engine — MIT License"
+const GODOT_LICENSE_TEXT: String = """Copyright (c) 2014-present Godot Engine contributors.
+Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The Godot Engine icon is licensed under Creative Commons Attribution 4.0
+International (Godot Engine contributors)."""
 
 var mode: String = UI.READY
 var elapsed_ms: int = 0
@@ -23,6 +47,9 @@ var next_available: bool = false
 var demo_mode: bool = false
 var frank_visible: bool = false
 var frank_quip: String = ""
+var about_license_open: bool = false
+var _about_license_scroll: float = 0.0
+var vault_count: int = 0
 var frank_progress: float = 0.0:
 	set(value):
 		frank_progress = value
@@ -45,6 +72,8 @@ func set_mode(new_mode: String) -> void:
 		queue_redraw()
 		return
 	mode = new_mode
+	about_license_open = false
+	_about_license_scroll = 0.0
 	queue_redraw()
 
 
@@ -100,6 +129,14 @@ func set_vault_available(available: bool) -> void:
 	queue_redraw()
 
 
+func set_vault_count(count: int) -> void:
+	var clamped: int = max(0, count)
+	if vault_count == clamped:
+		return
+	vault_count = clamped
+	queue_redraw()
+
+
 func set_next_available(available: bool) -> void:
 	next_available = available
 	queue_redraw()
@@ -131,10 +168,8 @@ func _hud_vault_center() -> Vector2:
 
 
 func _hud_levels_center() -> Vector2:
-	## Persistent top-left Choose Level button next to the Vault.
-	var m: Dictionary = _metrics()
-	var r: float = float(m["hud_radius"])
-	return Vector2(float(m["margin"]) + r * 3.0 + float(m["gap"]) * 0.5, _hud_center_y())
+	## Level explorer button centred between Vault (left) and Restart (centre).
+	return (_hud_vault_center() + _hud_restart_center()) * 0.5
 
 
 func _hud_restart_center() -> Vector2:
@@ -148,6 +183,11 @@ func _hud_settings_center() -> Vector2:
 	var m: Dictionary = _metrics()
 	var r: float = float(m["hud_radius"])
 	return Vector2(float(m["w"]) - float(m["margin"]) - r, _hud_center_y())
+
+
+func _hud_about_center() -> Vector2:
+	## About button centred between Restart (centre) and Settings (right).
+	return (_hud_restart_center() + _hud_settings_center()) * 0.5
 
 
 func _hud_vault_radius() -> float:
@@ -166,15 +206,22 @@ func _vault_door_radius() -> float:
 
 
 func _win_next_center(panel: Rect2) -> Vector2:
-	var layout: Dictionary = _panel_button_layout(panel)
-	var r: float = float(layout["radius"])
-	var left: Vector2 = layout["left_center"]
-	return Vector2(panel.get_center().x, left.y)
+	var assisted: bool = bool(result_breakdown.get("assisted", false))
+	var y_frac: float = 0.835 if assisted else 0.78
+	return Vector2(panel.get_center().x, panel.position.y + panel.size.y * y_frac)
 
 
 func _win_next_radius(panel: Rect2) -> float:
 	var layout: Dictionary = _panel_button_layout(panel)
 	return float(layout["radius"]) * 0.78
+
+
+func _win_next_rect(panel: Rect2) -> Rect2:
+	var c: Vector2 = _win_next_center(panel)
+	var r: float = _win_next_radius(panel)
+	var half_w: float = clampf(panel.size.x * 0.25, r * 2.0, 180.0)
+	var half_h: float = r * 1.08
+	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
 
 
 func _menu_settings_center() -> Vector2:
@@ -217,12 +264,7 @@ func _settings_auto_play_center() -> Vector2:
 
 func _settings_close_center() -> Vector2:
 	var panel: Rect2 = _settings_panel_rect()
-	return Vector2(panel.position.x + panel.size.x * 0.70, panel.position.y + panel.size.y * 0.80)
-
-
-func _settings_about_center() -> Vector2:
-	var panel: Rect2 = _settings_panel_rect()
-	return Vector2(panel.position.x + panel.size.x * 0.30, panel.position.y + panel.size.y * 0.80)
+	return Vector2(panel.position.x + panel.size.x * 0.50, panel.position.y + panel.size.y * 0.80)
 
 
 func _settings_close_rect() -> Rect2:
@@ -233,26 +275,31 @@ func _settings_close_rect() -> Rect2:
 	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
 
 
-func _settings_about_rect() -> Rect2:
-	var panel: Rect2 = _settings_panel_rect()
-	var c: Vector2 = _settings_about_center()
-	var half_w: float = clampf(panel.size.x * 0.17, 60.0, 130.0)
-	var half_h: float = clampf(min(panel.size.x, panel.size.y) * 0.10, 22.0, 34.0)
-	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
-
-
 func _about_panel_rect() -> Rect2:
 	var m: Dictionary = _metrics()
 	var w: float = float(m["w"])
 	var h: float = float(m["h"])
 	var panel_w: float = w * 0.80
-	var panel_h: float = h * 0.66
+	var panel_h: float = h * 0.86
 	return Rect2((w - panel_w) * 0.5, (h - panel_h) * 0.5, panel_w, panel_h)
+
+
+func _about_license_center() -> Vector2:
+	var panel: Rect2 = _about_panel_rect()
+	return Vector2(panel.position.x + panel.size.x * 0.30, panel.position.y + panel.size.y * 0.90)
 
 
 func _about_close_center() -> Vector2:
 	var panel: Rect2 = _about_panel_rect()
-	return Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.88)
+	return Vector2(panel.position.x + panel.size.x * 0.70, panel.position.y + panel.size.y * 0.90)
+
+
+func _about_license_rect() -> Rect2:
+	var panel: Rect2 = _about_panel_rect()
+	var c: Vector2 = _about_license_center()
+	var half_w: float = clampf(panel.size.x * 0.20, 70.0, 150.0)
+	var half_h: float = clampf(min(panel.size.x, panel.size.y) * 0.075, 20.0, 32.0)
+	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
 
 
 func _about_close_rect() -> Rect2:
@@ -261,6 +308,82 @@ func _about_close_rect() -> Rect2:
 	var half_w: float = clampf(panel.size.x * 0.20, 70.0, 150.0)
 	var half_h: float = clampf(min(panel.size.x, panel.size.y) * 0.075, 20.0, 32.0)
 	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
+
+
+func _about_license_panel_rect() -> Rect2:
+	var m: Dictionary = _metrics()
+	var w: float = float(m["w"])
+	var h: float = float(m["h"])
+	var panel_w: float = w * 0.86
+	var panel_h: float = h * 0.78
+	return Rect2((w - panel_w) * 0.5, (h - panel_h) * 0.5, panel_w, panel_h)
+
+
+func _about_license_scroll_rect() -> Rect2:
+	var panel: Rect2 = _about_license_panel_rect()
+	var pad: float = clampf(panel.size.x * 0.045, 16.0, 30.0)
+	var top: float = panel.position.y + clampf(panel.size.y * 0.105, 54.0, 84.0)
+	var close_rect: Rect2 = _about_license_close_rect()
+	var bottom: float = close_rect.position.y - pad * 0.55
+	return Rect2(panel.position.x + pad, top, panel.size.x - pad * 2.0, max(10.0, bottom - top))
+
+
+func _about_license_close_rect() -> Rect2:
+	var panel: Rect2 = _about_license_panel_rect()
+	var c := Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.905)
+	var half_w: float = clampf(panel.size.x * 0.20, 70.0, 150.0)
+	var half_h: float = clampf(min(panel.size.x, panel.size.y) * 0.075, 20.0, 32.0)
+	return Rect2(c - Vector2(half_w, half_h), Vector2(half_w, half_h) * 2.0)
+
+
+func open_about_license() -> void:
+	about_license_open = true
+	_about_license_scroll = 0.0
+	queue_redraw()
+
+
+func close_about_license() -> void:
+	about_license_open = false
+	_about_license_scroll = 0.0
+	queue_redraw()
+
+
+func _license_wrapped_lines(width: float, font_size: int) -> Array[String]:
+	var lines: Array[String] = []
+	var font: Font = ThemeDB.fallback_font
+	if font == null:
+		return lines
+	for paragraph in GODOT_LICENSE_TEXT.split("\n"):
+		if paragraph.strip_edges() == "":
+			lines.append("")
+			continue
+		var current: String = ""
+		for word in paragraph.split(" ", false):
+			var trial: String = word if current == "" else current + " " + word
+			if font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
+				current = trial
+			else:
+				if current != "":
+					lines.append(current)
+				current = word
+		if current != "":
+			lines.append(current)
+	return lines
+
+
+func _about_license_max_scroll() -> float:
+	var scroll_rect: Rect2 = _about_license_scroll_rect()
+	var lines: Array[String] = _license_wrapped_lines(scroll_rect.size.x - 16.0, Palette.BODY_FONT_SIZE)
+	var line_step: float = float(Palette.BODY_FONT_SIZE) * 1.35
+	var content_h: float = float(lines.size()) * line_step
+	return maxf(0.0, content_h - scroll_rect.size.y)
+
+
+func scroll_about_license(delta_px: float) -> void:
+	if not about_license_open:
+		return
+	_about_license_scroll = clampf(_about_license_scroll + delta_px, 0.0, _about_license_max_scroll())
+	queue_redraw()
 
 
 func _fail_panel_rect() -> Rect2:
@@ -334,6 +457,8 @@ func _hud_action_at(pos: Vector2) -> String:
 		return "levels"
 	if _hud_button_rect(_hud_restart_center(), r * 1.2).has_point(pos):
 		return "restart"
+	if _hud_button_rect(_hud_about_center(), r * 1.2).has_point(pos):
+		return "about"
 	if _hud_button_rect(_hud_settings_center(), r * 1.2).has_point(pos):
 		return "settings"
 	return ""
@@ -351,7 +476,7 @@ func button_at(pos: Vector2) -> String:
 			if hud_won != "":
 				return hud_won
 			var win_panel: Rect2 = _win_panel_rect()
-			if next_available and _hud_button_rect(_win_next_center(win_panel), _win_next_radius(win_panel) * 1.2).has_point(pos):
+			if next_available and _win_next_rect(win_panel).grow(4.0).has_point(pos):
 				return "next"
 		UI.DEADLOCK_LOSS, UI.DOOMED_LOSS:
 			var hud_fail: String = _hud_action_at(pos)
@@ -362,24 +487,34 @@ func button_at(pos: Vector2) -> String:
 				var hud_mode_confirm: String = _hud_action_at(pos)
 				if hud_mode_confirm != "":
 					return hud_mode_confirm
-			var layout3: Dictionary = _panel_button_layout(_confirm_panel_rect())
+			var confirm_panel: Rect2 = _confirm_panel_rect()
+			var layout3: Dictionary = _panel_button_layout(confirm_panel)
 			if (layout3["left_rect"] as Rect2).has_point(pos):
 				return "cancel"
 			if (layout3["right_rect"] as Rect2).has_point(pos):
 				return "forfeit"
+			if not confirm_panel.has_point(pos):
+				return "cancel"
+			return ""
 		UI.CONFIRM_VAULT:
 			if modal_hud_enabled:
 				var hud_mode_vault: String = _hud_action_at(pos)
 				if hud_mode_vault != "":
 					return hud_mode_vault
-			var layout4: Dictionary = _panel_button_layout(_confirm_vault_panel_rect())
+			var vault_confirm_panel: Rect2 = _confirm_vault_panel_rect()
+			var layout4: Dictionary = _panel_button_layout(vault_confirm_panel)
 			if (layout4["left_rect"] as Rect2).has_point(pos):
 				return "cancel_vault"
 			if (layout4["right_rect"] as Rect2).has_point(pos):
 				return "confirm_vault"
+			if not vault_confirm_panel.has_point(pos):
+				return "cancel_vault"
+			return ""
 		UI.MENU:
 			var m2: Dictionary = _metrics()
 			var hr: float = float(m2["hud_radius"])
+			if _hud_button_rect(_hud_about_center(), hr * 1.2).has_point(pos):
+				return "about"
 			if _hud_button_rect(_menu_settings_center(), hr * 1.2).has_point(pos):
 				return "settings"
 			var c: Vector2 = _menu_play_center()
@@ -391,6 +526,7 @@ func button_at(pos: Vector2) -> String:
 				var hud_mode_settings: String = _hud_action_at(pos)
 				if hud_mode_settings != "":
 					return hud_mode_settings
+			var settings_panel: Rect2 = _settings_panel_rect()
 			var toggle_r: float = _settings_toggle_radius() * 1.25
 			if _hud_button_rect(_settings_sound_center(), toggle_r).has_point(pos):
 				return "settings_sound"
@@ -398,13 +534,26 @@ func button_at(pos: Vector2) -> String:
 				return "settings_music"
 			if _hud_button_rect(_settings_auto_play_center(), toggle_r).has_point(pos):
 				return "settings_auto_play"
-			if _settings_about_rect().has_point(pos):
-				return "settings_about"
 			if _settings_close_rect().has_point(pos):
 				return "settings_close"
+			if not settings_panel.has_point(pos):
+				return "settings_close"
+			return ""
 		UI.ABOUT:
+			if about_license_open:
+				if _about_license_close_rect().has_point(pos):
+					return "about_license_close"
+				if not _about_license_panel_rect().has_point(pos):
+					return "about_license_close"
+				return ""
+			var about_panel: Rect2 = _about_panel_rect()
+			if _about_license_rect().has_point(pos):
+				return "about_license"
 			if _about_close_rect().has_point(pos):
 				return "about_close"
+			if not about_panel.has_point(pos):
+				return "about_close"
+			return ""
 	return ""
 
 
@@ -451,6 +600,7 @@ func _draw_menu() -> void:
 	_draw_box(Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), Palette.PANEL, Palette.BORDER, int(r * 0.45), 3)
 	_draw_play_icon(c + Vector2(r * 0.08, 0.0), r * 0.42, Palette.WHITE)
 	var m: Dictionary = _metrics()
+	_draw_icon_button(_hud_about_center(), float(m["hud_radius"]), "about", 1.0)
 	_draw_icon_button(_menu_settings_center(), float(m["hud_radius"]), "settings", 1.0)
 
 
@@ -461,6 +611,7 @@ func _draw_hud(active: bool) -> void:
 	_draw_vault_button(_hud_vault_center(), _hud_vault_radius(), alpha, true)
 	_draw_icon_button(_hud_levels_center(), r, "levels", alpha)
 	_draw_icon_button(_hud_restart_center(), r, "restart", alpha)
+	_draw_icon_button(_hud_about_center(), r, "about", alpha)
 	_draw_icon_button(_hud_settings_center(), r, "settings", alpha)
 
 
@@ -481,7 +632,7 @@ func _draw_confirm() -> void:
 	_draw_box(panel, Palette.PANEL, Palette.WHITE, 18, 3)
 	var icon_center := Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.27)
 	_draw_warning_icon(icon_center, min(panel.size.y * 0.12, panel.size.x * 0.07), Palette.WHITE)
-	_draw_centered_panel_text("Leave level?", Rect2(panel.position.x + panel.size.x * 0.08, panel.position.y, panel.size.x * 0.84, panel.size.y), panel.position.y + panel.size.y * 0.50, 30)
+	_draw_centered_panel_text("Leave level?", Rect2(panel.position.x + panel.size.x * 0.08, panel.position.y, panel.size.x * 0.84, panel.size.y), panel.position.y + panel.size.y * 0.50, Palette.BODY_FONT_SIZE)
 	var layout: Dictionary = _panel_button_layout(panel)
 	_draw_text_button(layout["left_rect"], "Cancel")
 	_draw_text_button(layout["right_rect"], "Forfeit")
@@ -496,7 +647,7 @@ func _draw_confirm_vault() -> void:
 	AssetArt.draw_fit(self, AssetArt.VAULT_DOOR, Rect2(icon_center - Vector2(icon_side, icon_side) * 0.5, Vector2(icon_side, icon_side)))
 	var font: Font = ThemeDB.fallback_font
 	if font != null:
-		var font_size: int = int(clampf(panel.size.x * 0.045, 16.0, 28.0))
+		var font_size: int = Palette.BODY_FONT_SIZE
 		var text: String = VAULT_WARNING_TEXT
 		draw_multiline_string(font,
 			Vector2(panel.position.x + panel.size.x * 0.12, panel.position.y + panel.size.y * 0.46),
@@ -519,7 +670,7 @@ func _draw_text_button(rect: Rect2, label: String) -> void:
 	var font: Font = ThemeDB.fallback_font
 	if font == null:
 		return
-	var font_size: int = int(clampf(rect.size.y * 0.48, 14.0, 30.0))
+	var font_size: int = Palette.BODY_FONT_SIZE
 	var text_size: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	draw_string(font, Vector2(rect.get_center().x - text_size.x * 0.5, rect.get_center().y + text_size.y * 0.32),
 		label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.WHITE)
@@ -542,14 +693,22 @@ func _draw_win() -> void:
 	var total_score: int = int(bd.get("finalScore", placeholder_score))
 	var assisted: bool = bool(bd.get("assisted", false))
 	var hint_calls: int = int(bd.get("hintCalls", 0))
-	# Assisted Frank badge (face icon + call count), top-left inside the panel.
+	# Assisted Frank badge (portrait + call count), top-left inside the panel.
 	if assisted:
-		var badge_c := Vector2(panel.position.x + panel.size.x * 0.15, panel.position.y + panel.size.y * 0.070)
-		FrankArt.draw_bunny_face(self, badge_c, min(panel.size.y * 0.043, panel.size.x * 0.045), Color("#f1c84b"))
+		var badge_h: float = min(panel.size.y * 0.085, panel.size.x * 0.10)
+		var badge_w: float = badge_h * 0.75
+		var badge_rect := Rect2(
+			panel.position.x + panel.size.x * 0.07,
+			panel.position.y + panel.size.y * 0.035,
+			badge_w,
+			badge_h
+		)
+		AssetArt.draw_fit(self, AssetArt.FRANK_PORTRAIT, badge_rect)
 		if font != null:
 			var badge_text: String = "×" + str(max(1, hint_calls))
-			draw_string(font, badge_c + Vector2(panel.size.y * 0.045, panel.size.y * 0.022), badge_text,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, int(max(13.0, panel.size.y * 0.045)), text_color)
+			var badge_font: int = Palette.BODY_FONT_SIZE
+			draw_string(font, Vector2(badge_rect.end.x + panel.size.x * 0.025, badge_rect.get_center().y + badge_font * 0.34),
+				badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, badge_font, text_color)
 	# Top row: final total (star icon + big number).
 	var total_font: int = int(clampf(panel.size.y * 0.115, 26.0, 62.0))
 	var star_r: float = min(panel.size.y * 0.070, panel.size.x * 0.080)
@@ -564,31 +723,49 @@ func _draw_win() -> void:
 	if font != null:
 		draw_string(font, Vector2(star_x + star_r * 1.35, total_y + total_font * 0.35), total_text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, total_font, text_color)
-	# Icon/number score breakdown rows (time penalty only; elapsed seconds omitted).
+	# Word/number score breakdown rows (time penalty only; elapsed seconds omitted).
 	var rows: Array = [
-		{"icon": "base", "value": str(int(bd.get("baseScore", 0)))},
-		{"icon": "timeloss", "value": str(int(bd.get("timeLoss", 0)))},
-		{"icon": "clean", "value": str(int(bd.get("cleanScore", 0)))},
+		{"label": "Target", "value": str(int(bd.get("baseScore", 0))), "negative": false},
+		{"label": "Timer", "value": str(int(bd.get("timeLoss", 0))), "negative": true},
 	]
 	if assisted:
-		rows.append({"icon": "frank", "value": str(int(bd.get("hintTotalPenalty", 0)))})
-	var row_font: int = int(clampf(panel.size.y * 0.066, 16.0, 36.0))
-	var icon_r: float = min(panel.size.y * 0.034, panel.size.x * 0.040)
+		rows.append({"label": "Frank", "value": str(int(bd.get("hintTotalPenalty", 0))), "negative": true})
+	var row_font: int = Palette.BODY_FONT_SIZE
 	var row_start: float = panel.position.y + panel.size.y * 0.305
 	var row_step: float = panel.size.y * (0.078 if assisted else 0.092)
 	for i in range(rows.size()):
 		var row: Dictionary = rows[i]
 		var row_y: float = row_start + row_step * float(i)
-		var icon_center := Vector2(panel.position.x + panel.size.x * 0.21, row_y)
-		_draw_breakdown_icon(icon_center, icon_r, str(row["icon"]), text_color)
 		if font != null:
+			draw_string(font, Vector2(panel.position.x + panel.size.x * 0.18, row_y + row_font * 0.34), str(row["label"]),
+				HORIZONTAL_ALIGNMENT_LEFT, -1, row_font, text_color)
 			var value_text: String = str(row["value"])
-			if str(row["icon"]) == "timeloss" or str(row["icon"]) == "frank":
+			if bool(row.get("negative", false)):
 				value_text = "-" + value_text
-			draw_string(font, Vector2(panel.position.x + panel.size.x * 0.35, row_y + row_font * 0.34), value_text,
+			draw_string(font, Vector2(panel.position.x + panel.size.x * 0.47, row_y + row_font * 0.34), value_text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, row_font, text_color)
 	if next_available:
-		_draw_icon_button(_win_next_center(panel), _win_next_radius(panel), "next", 1.0)
+		_draw_win_next_button(panel)
+
+
+func _draw_win_next_button(panel: Rect2) -> void:
+	var rect: Rect2 = _win_next_rect(panel)
+	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.98), Palette.BORDER, int(clampf(rect.size.y * 0.28, 10.0, 24.0)), 2)
+	var font: Font = ThemeDB.fallback_font
+	if font == null:
+		return
+	var label: String = "Next level"
+	var font_size: int = Palette.BODY_FONT_SIZE
+	var ts: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var glyph_r: float = clampf(rect.size.y * 0.22, 7.0, 14.0)
+	var gap: float = font_size * 0.35
+	var glyph_w: float = glyph_r * 1.65
+	var total_w: float = ts.x + gap + glyph_w
+	var start_x: float = rect.get_center().x - total_w * 0.5
+	draw_string(font, Vector2(start_x, rect.get_center().y + ts.y * 0.32), label,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.WHITE)
+	var glyph_c := Vector2(start_x + ts.x + gap + glyph_w * 0.5, rect.get_center().y)
+	_draw_next_icon(glyph_c, glyph_r, Palette.WHITE)
 
 
 func _draw_breakdown_icon(c: Vector2, r: float, kind: String, color: Color) -> void:
@@ -632,14 +809,21 @@ func _draw_frank_quip() -> void:
 	var center: Vector2 = bubble.get_center()
 	var scaled := Rect2(center - bubble.size * 0.5 * scale_pop, bubble.size * scale_pop)
 	_draw_box(scaled, Color(Palette.PANEL_LIGHT, 0.98), Palette.WHITE, int(clampf(bubble_h * 0.28, 10.0, 26.0)), 2)
-	var face_r: float = min(scaled.size.y * 0.25, scaled.size.x * 0.060)
-	var face_c := Vector2(scaled.position.x + face_r * 2.1, scaled.get_center().y + face_r * 0.40)
-	FrankArt.draw_bunny_face(self, face_c, face_r, Color("#f1c84b"))
+	var portrait_pad: float = scaled.size.y * 0.055
+	var portrait_h: float = scaled.size.y - portrait_pad * 2.0
+	var portrait_w: float = portrait_h * 0.75
+	var portrait_rect := Rect2(
+		scaled.position.x + portrait_pad * 1.8,
+		scaled.position.y + portrait_pad,
+		portrait_w,
+		portrait_h
+	)
+	AssetArt.draw_fit(self, AssetArt.FRANK_PORTRAIT, portrait_rect)
 	var font: Font = ThemeDB.fallback_font
 	if font != null and frank_quip != "":
-		var text_x: float = face_c.x + face_r * 1.7
-		var text_w: float = scaled.end.x - text_x - face_r * 0.8
-		var font_size: int = int(clampf(scaled.size.y * 0.27, 12.0, 24.0))
+		var text_x: float = portrait_rect.end.x + portrait_pad * 1.6
+		var text_w: float = scaled.end.x - text_x - portrait_pad * 1.6
+		var font_size: int = Palette.BODY_FONT_SIZE
 		draw_multiline_string(font, Vector2(text_x, scaled.get_center().y + float(font_size) * 0.34), frank_quip,
 			HORIZONTAL_ALIGNMENT_CENTER, text_w, font_size, 2, Palette.WHITE)
 
@@ -665,6 +849,17 @@ func _draw_vault_button(center: Vector2, radius: float, alpha: float, _available
 	var rect: Rect2 = Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
 	_draw_box(rect, Color(Palette.PANEL_LIGHT, 0.95 * effective_alpha), Color(Palette.BORDER, effective_alpha), int(radius * 0.40), 2)
 	_draw_vault_icon(center, radius * 0.56, Color(Palette.WHITE, effective_alpha), 0.0)
+	if vault_count > 0:
+		var badge_c: Vector2 = center + Vector2(radius * 0.70, -radius * 0.70)
+		var badge_r: float = max(9.0, radius * 0.42)
+		draw_circle(badge_c, badge_r, Palette.WHITE)
+		var font: Font = ThemeDB.fallback_font
+		if font != null:
+			var font_size: int = int(max(12.0, badge_r * 1.25))
+			var text: String = str(vault_count)
+			var text_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+			draw_string(font, badge_c + Vector2(-text_size.x * 0.5, text_size.y * 0.32), text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.BACKGROUND)
 
 
 func _draw_vault_icon(c: Vector2, r: float, color: Color, open_amount: float) -> void:
@@ -696,29 +891,76 @@ func _draw_settings() -> void:
 	_draw_toggle_button(_settings_music_center(), tr, "music", settings_music)
 	_draw_toggle_button(_settings_auto_play_center(), tr, "auto", settings_auto_play)
 	var label_y: float = _settings_sound_center().y + tr + 30.0
-	_draw_centered_panel_text("Sound", Rect2(panel.position.x + panel.size.x * 0.04, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, 22)
-	_draw_centered_panel_text("Music", Rect2(panel.position.x + panel.size.x * 0.32, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, 22)
-	_draw_centered_panel_text("Auto Play", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, 20)
-	_draw_centered_panel_text("on Idle", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y + 21.0, 15)
-	_draw_text_button(_settings_about_rect(), "About")
+	var body: int = Palette.BODY_FONT_SIZE
+	_draw_centered_panel_text("Sound", Rect2(panel.position.x + panel.size.x * 0.04, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, body)
+	_draw_centered_panel_text("Music", Rect2(panel.position.x + panel.size.x * 0.32, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, body)
+	_draw_centered_panel_text("Auto Play", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y, body)
+	_draw_centered_panel_text("on Idle", Rect2(panel.position.x + panel.size.x * 0.60, panel.position.y, panel.size.x * 0.36, panel.size.y), label_y + float(body) * 1.18, body)
 	_draw_text_button(_settings_close_rect(), "Close")
 
 
 func _draw_about() -> void:
+	if about_license_open:
+		_draw_about_license()
+		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.60), true)
 	var panel: Rect2 = _about_panel_rect()
 	_draw_box(panel, Palette.PANEL, Palette.WHITE, 20, 3)
-	var image_area := Rect2(
-		panel.position.x + panel.size.x * 0.18,
-		panel.position.y + panel.size.y * 0.055,
-		panel.size.x * 0.64,
-		panel.size.y * 0.58
-	)
-	AssetArt.draw_fit(self, AssetArt.FRANK_PORTRAIT, image_area)
 	var title_area := Rect2(panel.position.x, panel.position.y, panel.size.x, panel.size.y)
-	_draw_centered_panel_text("Operator", title_area, panel.position.y + panel.size.y * 0.72, 34)
-	_draw_centered_panel_text("Tour Operator", title_area, panel.position.y + panel.size.y * 0.775, 18)
+	var content_w: float = panel.size.x * 0.60
+	var portrait_h: float = content_w * (4.0 / 3.0)
+	var godot_h: float = content_w * 0.50
+	var title_font: int = 34
+	var title_h: float = float(title_font) * 1.15
+	var body_h: float = float(Palette.BODY_FONT_SIZE) * 1.15
+	var total_h: float = portrait_h + 10.0 + title_h + body_h + body_h + 8.0 + godot_h
+	var button_half_h: float = clampf(min(panel.size.x, panel.size.y) * 0.075, 20.0, 32.0)
+	var area_top: float = panel.position.y + panel.size.y * 0.035
+	var area_bottom: float = panel.position.y + panel.size.y * 0.90 - button_half_h - panel.size.y * 0.02
+	var cursor_y: float = area_top + maxf(0.0, (area_bottom - area_top - total_h) * 0.5)
+	var portrait_rect := Rect2(panel.get_center().x - content_w * 0.5, cursor_y, content_w, portrait_h)
+	AssetArt.draw_fit(self, AssetArt.FRANK_PORTRAIT, portrait_rect)
+	cursor_y += portrait_h + 10.0
+	_draw_centered_panel_text("Operator", title_area, cursor_y + title_h * 0.78, title_font)
+	cursor_y += title_h + body_h
+	_draw_centered_panel_text("Made with Godot", title_area, cursor_y + body_h * 0.78, Palette.BODY_FONT_SIZE)
+	cursor_y += body_h + 8.0
+	var godot_rect := Rect2(panel.get_center().x - godot_h * 0.5, cursor_y, godot_h, godot_h)
+	AssetArt.draw_fit(self, AssetArt.GODOT_ICON, godot_rect)
+	_draw_text_button(_about_license_rect(), "Licenses")
 	_draw_text_button(_about_close_rect(), "Close")
+
+
+func _draw_about_license() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.72), true)
+	var panel: Rect2 = _about_license_panel_rect()
+	_draw_box(panel, Palette.PANEL, Palette.WHITE, 20, 3)
+	var font: Font = ThemeDB.fallback_font
+	if font != null:
+		var title_size: int = Palette.BODY_FONT_SIZE
+		var title_w: float = font.get_string_size(GODOT_LICENSE_TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+		draw_string(font, Vector2(panel.get_center().x - title_w * 0.5, panel.position.y + clampf(panel.size.y * 0.065, 32.0, 52.0)),
+			GODOT_LICENSE_TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, Palette.WHITE)
+	var scroll_rect: Rect2 = _about_license_scroll_rect()
+	var line_step: float = float(Palette.BODY_FONT_SIZE) * 1.35
+	if font != null:
+		var lines: Array[String] = _license_wrapped_lines(scroll_rect.size.x - 16.0, Palette.BODY_FONT_SIZE)
+		var content_h: float = float(lines.size()) * line_step
+		var max_scroll: float = maxf(0.0, content_h - scroll_rect.size.y)
+		_about_license_scroll = clampf(_about_license_scroll, 0.0, max_scroll)
+		for i in range(lines.size()):
+			var y: float = scroll_rect.position.y - _about_license_scroll + float(i) * line_step
+			if y < scroll_rect.position.y - 0.01 or y + line_step > scroll_rect.end.y + 0.01:
+				continue
+			draw_string(font, Vector2(scroll_rect.position.x, y + float(Palette.BODY_FONT_SIZE) * 0.82),
+				lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, Palette.BODY_FONT_SIZE, Palette.WHITE)
+		if max_scroll > 0.5:
+			var track := Rect2(scroll_rect.end.x - 3.0, scroll_rect.position.y, 3.0, scroll_rect.size.y)
+			draw_rect(track, Color(Palette.BORDER, 0.55), true)
+			var thumb_h: float = maxf(28.0, scroll_rect.size.y * scroll_rect.size.y / maxf(scroll_rect.size.y, content_h))
+			var thumb_y: float = scroll_rect.position.y + (scroll_rect.size.y - thumb_h) * (_about_license_scroll / max_scroll)
+			draw_rect(Rect2(scroll_rect.end.x - 5.0, thumb_y, 7.0, thumb_h), Color(Palette.NEUTRAL_MID, 0.85), true)
+	_draw_text_button(_about_license_close_rect(), "Close")
 
 
 func _draw_toggle_button(center: Vector2, radius: float, icon_name: String, active: bool) -> void:
@@ -733,7 +975,7 @@ func _draw_toggle_button(center: Vector2, radius: float, icon_name: String, acti
 		var font: Font = ThemeDB.fallback_font
 		if font != null:
 			var text: String = "ON" if active else "OFF"
-			var font_size: int = int(max(12.0, radius * 0.52))
+			var font_size: int = Palette.BODY_FONT_SIZE
 			var ts: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 			draw_string(font, center + Vector2(-ts.x * 0.5, font_size * 0.34), text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
@@ -758,6 +1000,8 @@ func _draw_icon_button(center: Vector2, radius: float, icon_name: String, alpha:
 			_draw_forfeit_icon(center, radius * 0.48, color)
 		"settings":
 			_draw_gear_icon(center, radius * 0.48, color)
+		"about":
+			_draw_about_icon(center, radius * 0.48, color)
 		"levels":
 			_draw_levels_icon(center, radius * 0.48, color)
 		"next":
@@ -885,6 +1129,13 @@ func _draw_next_icon(c: Vector2, r: float, color: Color) -> void:
 	draw_line(c + Vector2(r * 0.08, -r * 0.62), c + Vector2(r * 0.68, 0.0), color, w, true)
 	draw_line(c + Vector2(r * 0.08, r * 0.62), c + Vector2(r * 0.68, 0.0), color, w, true)
 	draw_line(c + Vector2(r * 0.76, -r * 0.62), c + Vector2(r * 0.76, r * 0.62), color, w, true)
+
+
+func _draw_about_icon(c: Vector2, r: float, color: Color) -> void:
+	var w: float = max(2.2, r * 0.18)
+	draw_arc(c, r * 0.82, 0.0, TAU, 28, color, w, true)
+	draw_circle(c + Vector2(0.0, -r * 0.34), max(1.8, r * 0.13), color)
+	draw_line(c + Vector2(0.0, -r * 0.06), c + Vector2(0.0, r * 0.48), color, max(2.4, r * 0.20), true)
 
 
 func _draw_clock_icon(c: Vector2, r: float, color: Color) -> void:

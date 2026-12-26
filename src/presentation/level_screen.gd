@@ -78,6 +78,7 @@ var _lane_departure_queue: Array = []  # departing buses waiting for lane access
 
 var save_store_override: RefCounted = null
 var save_store: RefCounted = null
+var progression_override: RefCounted = null
 var level_record: Dictionary = {}
 var best_score: int = 0
 var current_run_assisted: bool = false
@@ -91,6 +92,8 @@ var _frank_quips: RefCounted = null
 var _frank_serial: int = 0
 var _pre_settings_mode: String = ""
 var _settings_timer_was_running: bool = false
+var _pre_about_mode: String = ""
+var _about_timer_was_running: bool = false
 var perf_probe_enabled: bool = false
 var _perf_frames: int = 0
 var _perf_delta_sum: float = 0.0
@@ -126,6 +129,9 @@ var _vault_confirm_action: String = "vault_open"
 var _app_paused: bool = false
 var _paused_by_background: bool = false
 var _android_back_guard_until_ms: int = 0
+var _license_drag_active: bool = false
+var _license_drag_moved: bool = false
+var _license_drag_last_y: float = 0.0
 
 
 func _ready() -> void:
@@ -277,6 +283,10 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _handle_about_license_input(event):
+		if is_inside_tree() and get_viewport() != null:
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
@@ -299,6 +309,63 @@ func _input(event: InputEvent) -> void:
 			_on_back_pressed()
 			if is_inside_tree() and get_viewport() != null:
 				get_viewport().set_input_as_handled()
+
+
+func _handle_about_license_input(event: InputEvent) -> bool:
+	if overlay_view == null or mode != UI.ABOUT or not overlay_view.about_license_open:
+		_license_drag_active = false
+		return false
+	var scroll_step: float = float(Palette.BODY_FONT_SIZE) * 2.0
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			overlay_view.scroll_about_license(-scroll_step)
+			return true
+		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			overlay_view.scroll_about_license(scroll_step)
+			return true
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_license_drag_active = true
+				_license_drag_moved = false
+				_license_drag_last_y = mb.position.y
+			elif _license_drag_active:
+				_license_drag_active = false
+				if not _license_drag_moved:
+					_handle_pointer(mb.position)
+			return true
+	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		if _license_drag_active and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			var dy: float = _license_drag_last_y - mm.position.y
+			if absf(dy) > 6.0:
+				_license_drag_moved = true
+			if _license_drag_moved:
+				overlay_view.scroll_about_license(dy)
+				_license_drag_last_y = mm.position.y
+		return _license_drag_active
+	elif event is InputEventScreenTouch:
+		var st: InputEventScreenTouch = event
+		if st.pressed:
+			_license_drag_active = true
+			_license_drag_moved = false
+			_license_drag_last_y = st.position.y
+		elif _license_drag_active:
+			_license_drag_active = false
+			if not _license_drag_moved:
+				_handle_pointer(st.position)
+		return true
+	elif event is InputEventScreenDrag:
+		var sd: InputEventScreenDrag = event
+		if _license_drag_active:
+			var dy2: float = _license_drag_last_y - sd.position.y
+			if absf(dy2) > 6.0:
+				_license_drag_moved = true
+			if _license_drag_moved:
+				overlay_view.scroll_about_license(dy2)
+				_license_drag_last_y = sd.position.y
+		return true
+	return false
 
 
 func _handle_pointer(pos: Vector2) -> void:
@@ -401,6 +468,11 @@ func _on_overlay_button(button: String) -> void:
 					_close_settings()
 				else:
 					_open_settings()
+			"about":
+				if mode == UI.ABOUT:
+					_close_about()
+				else:
+					_open_about_from_bar()
 			"settings_sound":
 				_toggle_setting("sound")
 			"settings_music":
@@ -411,6 +483,10 @@ func _on_overlay_button(button: String) -> void:
 				_open_about()
 			"about_close":
 				_close_about()
+			"about_license":
+				overlay_view.open_about_license()
+			"about_license_close":
+				overlay_view.close_about_license()
 			"settings_close":
 				_close_settings()
 			"vault":
@@ -438,6 +514,11 @@ func _on_overlay_button(button: String) -> void:
 				_close_settings()
 			else:
 				_open_settings()
+		"about":
+			if mode == UI.ABOUT:
+				_close_about()
+			else:
+				_open_about_from_bar()
 		"settings_sound":
 			_toggle_setting("sound")
 		"settings_music":
@@ -448,6 +529,10 @@ func _on_overlay_button(button: String) -> void:
 			_open_about()
 		"about_close":
 			_close_about()
+		"about_license":
+			overlay_view.open_about_license()
+		"about_license_close":
+			overlay_view.close_about_license()
 		"settings_close":
 			_close_settings()
 		"vault":
@@ -510,7 +595,10 @@ func _run_needs_leave_confirm() -> bool:
 
 func _on_back_pressed() -> void:
 	if mode == UI.ABOUT:
-		_close_about()
+		if overlay_view != null and overlay_view.about_license_open:
+			overlay_view.close_about_license()
+		else:
+			_close_about()
 		return
 	if mode == UI.SETTINGS:
 		_close_settings()
@@ -570,6 +658,8 @@ func _leave_level_to_select() -> void:
 	_vault_confirm_action = "vault_open"
 	_pre_settings_mode = ""
 	_settings_timer_was_running = false
+	_pre_about_mode = ""
+	_about_timer_was_running = false
 	final_elapsed_ms = 0
 	placeholder_score = 0
 	score_breakdown = {}
@@ -662,6 +752,8 @@ func _exit_run_to_vault_screen() -> void:
 	_preconfirm_mode = ""
 	_pre_settings_mode = ""
 	_settings_timer_was_running = false
+	_pre_about_mode = ""
+	_about_timer_was_running = false
 	final_elapsed_ms = 0
 	placeholder_score = 0
 	score_breakdown = {}
@@ -701,6 +793,31 @@ func _open_settings() -> void:
 func _open_about() -> void:
 	if mode != UI.SETTINGS:
 		return
+	_pre_about_mode = UI.SETTINGS
+	_about_timer_was_running = false
+	mode = UI.ABOUT
+	overlay_view.set_mode(mode)
+
+
+func _open_about_from_bar() -> void:
+	if mode == UI.ABOUT:
+		return
+	if mode == UI.SETTINGS:
+		_pre_about_mode = UI.SETTINGS
+		_about_timer_was_running = false
+		mode = UI.ABOUT
+		overlay_view.set_mode(mode)
+		return
+	if mode != UI.READY and mode != UI.MENU and mode != UI.RESOLVING and mode != UI.AUTO_FINISHING \
+			and mode != UI.WON and mode != UI.DEADLOCK_LOSS and mode != UI.DOOMED_LOSS \
+			and mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT:
+		return
+	_pre_about_mode = mode
+	_about_timer_was_running = run_timer.is_running()
+	if _about_timer_was_running:
+		run_timer.pause()
+	_pause_animations()
+	_demo_idle_elapsed = 0.0
 	mode = UI.ABOUT
 	overlay_view.set_mode(mode)
 
@@ -708,8 +825,22 @@ func _open_about() -> void:
 func _close_about() -> void:
 	if mode != UI.ABOUT:
 		return
-	mode = UI.SETTINGS
+	var return_mode: String = _pre_about_mode if _pre_about_mode != "" else UI.READY
+	_pre_about_mode = ""
+	if return_mode == UI.SETTINGS:
+		mode = UI.SETTINGS
+		overlay_view.set_mode(mode)
+		return
+	mode = return_mode
+	if _about_timer_was_running and run_timer.is_paused():
+		run_timer.resume()
+	_about_timer_was_running = false
+	if mode != UI.CONFIRM_FORFEIT and mode != UI.CONFIRM_VAULT:
+		_resume_animations()
 	overlay_view.set_mode(mode)
+	if mode == UI.WON or mode == UI.DEADLOCK_LOSS or mode == UI.DOOMED_LOSS:
+		_refresh_overlay_result()
+	_maybe_start_auto_resolution()
 
 
 func _close_settings(allow_auto: bool = true) -> void:
@@ -754,10 +885,20 @@ func _toggle_setting(key: String) -> void:
 		audio_service.play_cue("settings")
 
 
+func _refresh_vault_count() -> void:
+	if overlay_view == null:
+		return
+	var count: int = 0
+	if progression_override != null:
+		count = progression_override.vault_count()
+	overlay_view.set_vault_count(count)
+
+
 func _refresh_level_record() -> void:
 	level_record = {}
 	best_score = 0
 	if save_store == null or level == null:
+		_refresh_vault_count()
 		return
 	level_record = save_store.get_level(level.id)
 	var best_raw: Variant = level_record.get("bestScore", null)
@@ -768,6 +909,7 @@ func _refresh_level_record() -> void:
 		overlay_view.set_vault_available(vault_available)
 	if board_view != null:
 		board_view.vault_available = vault_available
+	_refresh_vault_count()
 
 
 func _restart_level() -> void:
@@ -804,6 +946,8 @@ func _restart_level() -> void:
 	_vault_confirm_action = "vault_open"
 	_pre_settings_mode = ""
 	_settings_timer_was_running = false
+	_pre_about_mode = ""
+	_about_timer_was_running = false
 	_paused_by_background = false
 	board_view.parking_shake_offset = Vector2.ZERO
 	board_view.parking_warning = 0.0
@@ -1733,6 +1877,7 @@ func _finish_vault() -> void:
 	var lid: String = level.id if level != null else ""
 	if save_store != null and level != null:
 		level_record = save_store.set_vaulted(lid, true)
+		_refresh_vault_count()
 	var did_vault: bool = bool(level_record.get("vaulted", false))
 	run_timer.stop()
 	overlay_view.vault_progress = 0.0
@@ -1782,6 +1927,7 @@ func _finish_run(outcome: int) -> void:
 			)
 			var best_raw: Variant = level_record.get("bestScore", null)
 			best_score = int(best_raw) if best_raw != null else placeholder_score
+			_refresh_vault_count()
 		if not demo_mode:
 			vault_available = false
 			if overlay_view != null:
