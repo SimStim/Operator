@@ -73,6 +73,15 @@ func _spawn_app(save_path_override: String = "", pack_id: String = "") -> Contro
 	return scene
 
 
+func _wait_level_screen(app: Control, max_frames: int = 30) -> Control:
+	var frames: int = 0
+	while frames < max_frames and app.level_screen == null:
+		await process_frame
+		frames += 1
+	await process_frame
+	return app.level_screen
+
+
 func _free_screen(screen: Control, cleanup_save: bool = true) -> void:
 	var save_path_to_clean: String = str(screen.save_path)
 	screen.queue_free()
@@ -217,8 +226,9 @@ func _test_initial_and_hud() -> void:
 	t.eq(ov.button_at(ov._hud_vault_center()), "vault", "HUD Vault top-left hit area")
 	t.eq(ov.button_at(ov._hud_levels_center()), "levels", "HUD Levels hit area")
 	t.eq(ov.button_at(ov._hud_restart_center()), "restart", "HUD Restart top-centre hit area")
+	t.eq(ov.button_at(ov._hud_about_center()), "about", "HUD About hit area")
 	t.eq(ov.button_at(ov._hud_settings_center()), "settings", "HUD Settings top-right hit area")
-	t.check(ov._hud_vault_center().x < ov._hud_levels_center().x and ov._hud_levels_center().x < ov._hud_restart_center().x and ov._hud_restart_center().x < ov._hud_settings_center().x, "top bar order Vault / Levels / Restart / Settings")
+	t.check(ov._hud_vault_center().x < ov._hud_levels_center().x and ov._hud_levels_center().x < ov._hud_restart_center().x and ov._hud_restart_center().x < ov._hud_about_center().x and ov._hud_about_center().x < ov._hud_settings_center().x, "top bar order Vault / Levels / Restart / About / Settings")
 	t.check(absf(ov._hud_restart_center().x - ov.size.x * 0.5) < 0.01, "Restart is centred in top bar")
 	t.check(ov._hud_vault_center().x < ov.size.x * 0.25, "Vault sits in top-left corner")
 	t.check(ov._hud_settings_center().x > ov.size.x * 0.75, "Settings sits in top-right corner")
@@ -234,6 +244,8 @@ func _test_graphics_assets() -> void:
 	t.check(AssetArt.FRANK_PORTRAIT != null, "imported Frank portrait texture loads")
 	t.eq(AssetArt.FRANK_PORTRAIT.get_size(), Vector2(648, 864), "imported portrait keeps 3:4 aspect")
 	t.check(AssetArt.SPLASH != null, "composed splash texture loads")
+	t.check(AssetArt.GODOT_ICON != null, "official Godot icon texture loads")
+	t.eq(AssetArt.GODOT_ICON.get_size(), Vector2(1024, 1024), "official Godot icon keeps square aspect")
 	t.eq(str(ProjectSettings.get_setting("application/boot_splash/image", "")), "res://assets/splash.png", "boot splash uses composed mascot splash")
 	var screen = await _spawn_screen()
 	var m: Dictionary = screen.board_view.layout_metrics()
@@ -580,12 +592,6 @@ func _test_early_doom_fail_overlay() -> void:
 	t.eq(screen.overlay_view.button_at(screen.overlay_view._hud_restart_center()), "restart", "fail top-bar Restart active")
 	t.eq(screen.overlay_view.button_at(screen.overlay_view._hud_vault_center()), "vault", "fail top-bar Vault active")
 	t.eq(screen.overlay_view.button_at(screen.overlay_view._hud_settings_center()), "settings", "fail top-bar Settings active")
-	# Android Back from fail opens confirm and cancel returns to frozen fail overlay.
-	screen._notification(screen.NOTIFICATION_WM_GO_BACK_REQUEST)
-	t.eq(screen.mode, UI.CONFIRM_FORFEIT, "Android Back from fail opens confirm")
-	screen._cancel_confirm()
-	t.eq(screen.mode, UI.DOOMED_LOSS, "cancel returns to frozen fail overlay")
-	t.eq(Core.canonical_key(level, screen.state), key_before, "cancel preserves doomed board")
 	# Restart from fail top bar resets to initial state and timer.
 	screen._handle_pointer(screen.overlay_view._hud_restart_center())
 	await process_frame
@@ -593,6 +599,13 @@ func _test_early_doom_fail_overlay() -> void:
 	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, Core.initial_state(level)), "fail Restart resets core state")
 	t.check(not screen.run_timer.is_started(), "fail Restart resets timer")
 	_assert_visual_sync(screen, "after restart from fail")
+	# Android Back from a resolved fail state exits directly (no active timer).
+	await screen.request_dispatch("v0")
+	now[0] += 200
+	await screen.request_dispatch("v3")
+	t.eq(screen.mode, UI.DOOMED_LOSS, "replayed doomed branch reaches fail")
+	screen._notification(screen.NOTIFICATION_WM_GO_BACK_REQUEST)
+	t.eq(screen.mode, UI.MENU, "Android Back from resolved fail exits directly")
 	await _free_screen(screen)
 
 
@@ -729,12 +742,23 @@ func _test_save_and_settings() -> void:
 	screen2._handle_pointer(screen2.overlay_view._settings_music_center())
 	t.eq(screen2.overlay_view.settings_music, false, "music toggle off")
 	t.eq(bool(screen2.save_store.get_settings()["music"]), false, "music setting saved")
-	t.eq(screen2.overlay_view.button_at(screen2.overlay_view._settings_about_rect().get_center()), "settings_about", "level settings About hit")
-	screen2._handle_pointer(screen2.overlay_view._settings_about_rect().get_center())
-	t.eq(screen2.mode, UI.ABOUT, "level settings About page opens")
+	var about_center: Vector2 = screen2.overlay_view._hud_about_center()
+	t.eq(screen2.overlay_view.button_at(about_center), "about", "level top-bar About hit")
+	screen2._handle_pointer(about_center)
+	t.eq(screen2.mode, UI.ABOUT, "level top-bar About page opens")
 	t.eq(screen2.overlay_view.button_at(screen2.overlay_view._about_close_rect().get_center()), "about_close", "level About Close hit")
 	screen2._handle_pointer(screen2.overlay_view._about_close_rect().get_center())
 	t.eq(screen2.mode, UI.SETTINGS, "level About closes back to Settings")
+	# License popover opens/closes via About buttons; backdrop closes it first.
+	screen2._handle_pointer(about_center)
+	t.eq(screen2.mode, UI.ABOUT, "About reopens from Settings")
+	screen2._handle_pointer(screen2.overlay_view._about_license_rect().get_center())
+	t.check(screen2.overlay_view.about_license_open, "licenses popover opens")
+	screen2._handle_pointer(Vector2(4.0, screen2.size.y - 4.0))
+	t.check(not screen2.overlay_view.about_license_open, "backdrop tap closes licenses popover")
+	t.eq(screen2.mode, UI.ABOUT, "licenses close returns to About")
+	screen2._handle_pointer(screen2.overlay_view._about_close_rect().get_center())
+	t.eq(screen2.mode, UI.SETTINGS, "About closes back to Settings")
 	screen2._handle_pointer(screen2.overlay_view._settings_auto_play_center())
 	t.eq(screen2.overlay_view.settings_auto_play, false, "auto play on idle toggle off")
 	t.eq(bool(screen2.save_store.get_settings()["autoPlay"]), false, "auto play on idle setting saved")
@@ -775,14 +799,16 @@ func _test_level_select_and_progression() -> void:
 	var select_view = app.current_view
 	t.check(select_view != null, "app starts on level select screen")
 	t.eq(select_view.vault_mode, false, "level select main mode")
-	t.eq(select_view.card_count(), 23, "level select shows 23 campaign cards")
+	t.eq(select_view.card_count(), 25, "level select shows 25 campaign cards")
 	t.eq(str(select_view.display_entry(0)["id"]), "level-0001", "first card is level-0001")
 	t.eq(str(select_view.display_entry(1)["id"]), "level-0002", "second card is level-0002")
 	t.check(app.progression.is_unlocked("level-0001"), "first level unlocked on select")
 	t.check(not app.progression.is_unlocked("level-0002"), "second level locked initially")
-	# Persistent top bar: Vault top-left, Levels next, Settings top-right; no demo icon.
+	t.check(select_view.tier_entry_count() == 5, "Common category holds 5 levels")
+	# Persistent top bar: Vault top-left, Levels, About, Settings; no demo icon.
 	t.eq(select_view.button_at(select_view._header_vault_center()), "vault", "level select Vault top-left hit")
 	t.eq(select_view.button_at(select_view._header_levels_center()), "levels", "level select Levels hit")
+	t.eq(select_view.button_at(select_view._header_about_center()), "about", "level select About hit")
 	t.eq(select_view.button_at(select_view._header_settings_center()), "settings", "level select Settings top-right hit")
 	t.check(not select_view.has_method("_header_demo_center"), "no demo play icon in level select top bar")
 	t.check(select_view._header_vault_center().x < select_view._header_levels_center().x and select_view._header_levels_center().x < select_view._header_settings_center().x, "level select top bar order Vault / Levels / Settings")
@@ -795,21 +821,21 @@ func _test_level_select_and_progression() -> void:
 	t.eq(bool(app.save_store.get_settings().get("sound", true)), false, "level select sound toggle saved")
 	select_view._handle_pointer(select_view.settings_overlay._settings_sound_center())
 	t.eq(bool(app.save_store.get_settings().get("sound", true)), true, "level select sound toggle restored")
-	t.eq(select_view.button_at(select_view.settings_overlay._settings_about_rect().get_center()), "settings_about", "level select settings About hit")
-	select_view._handle_pointer(select_view.settings_overlay._settings_about_rect().get_center())
-	t.eq(select_view.settings_overlay.mode, UI.ABOUT, "level select About page opens")
-	t.eq(select_view.button_at(select_view.settings_overlay._about_close_rect().get_center()), "about_close", "About page Close hit")
-	select_view._handle_pointer(select_view.settings_overlay._about_close_rect().get_center())
-	t.eq(select_view.settings_overlay.mode, UI.SETTINGS, "About Close returns to Settings")
 	select_view._handle_pointer(select_view.settings_overlay._settings_close_center())
 	t.check(not select_view.settings_open, "level select settings closes")
+	# About now has its own top-bar button and closes as a modal.
+	select_view._handle_pointer(select_view._header_about_center())
+	t.check(select_view.settings_open and select_view.settings_overlay.mode == UI.ABOUT, "level select About page opens")
+	t.eq(select_view.button_at(select_view.settings_overlay._about_close_rect().get_center()), "about_close", "About page Close hit")
+	select_view._handle_pointer(select_view.settings_overlay._about_close_rect().get_center())
+	t.check(not select_view.settings_open, "About Close returns to explorer")
 	# Locked card tap does nothing.
 	select_view._handle_pointer(select_view.card_rect_for_index(1).get_center())
 	await process_frame
 	t.check(app.current_view == select_view, "locked card tap does not open level")
-	# Tap first card opens level screen.
+	# Tap first card opens level screen (after transition).
 	select_view._handle_pointer(select_view.card_rect_for_index(0).get_center())
-	await process_frame
+	await _wait_level_screen(app)
 	t.check(app.current_view is Control and app.level_screen != null, "unlocked card opens level screen")
 	t.eq(app.active_level_id, "level-0001", "active level id set")
 	t.check(app.level_screen.level_path.ends_with("level-0001.json"), "active level path opened")
@@ -826,7 +852,7 @@ func _test_level_select_and_progression() -> void:
 	var next_center: Vector2 = level_screen.overlay_view._win_next_center(win_panel)
 	t.eq(level_screen.overlay_view.button_at(next_center), "next", "win Next hit area")
 	level_screen._handle_pointer(next_center)
-	await process_frame
+	await _wait_level_screen(app)
 	t.eq(app.active_level_id, "level-0002", "Next Level opens level-0002")
 	t.check(app.level_screen != null and app.level_screen.mode == UI.READY, "next level READY")
 	# Forfeit from READY returns to level select with no score.
@@ -842,7 +868,7 @@ func _test_level_select_and_progression() -> void:
 	t.check(app.current_view != null and not (app.current_view is Control and app.current_view == screen2), "forfeit returns to level select")
 	t.eq(app.active_level_id, "", "active level cleared on select")
 	var select2 = app.current_view
-	t.eq(select2.card_count(), 23, "main path still shows all non-vaulted levels")
+	t.eq(select2.card_count(), 25, "explorer still shows all 25 levels")
 	t.check(app.progression.is_solved("level-0001"), "level-0001 remains solved after forfeit")
 	t.check(app.progression.is_unlocked("level-0002"), "level-0002 unlocked after win")
 	t.check(not app.progression.is_solved("level-0002"), "forfeited level-0002 not solved")
@@ -858,7 +884,7 @@ func _test_vault_flow() -> void:
 	var select_view = app.current_view
 	# Open level-0001 and Vault from READY.
 	select_view._handle_pointer(select_view.card_rect_for_index(0).get_center())
-	await process_frame
+	await _wait_level_screen(app)
 	var screen = app.level_screen
 	screen.instant_animations = true
 	t.eq(app.active_level_id, "level-0001", "vault test opens level-0001")
@@ -896,10 +922,10 @@ func _test_vault_flow() -> void:
 	await process_frame
 	var select_back = app.current_view
 	t.eq(select_back.vault_mode, false, "Levels returns to main select")
-	t.eq(select_back.card_count(), 23, "abandoned level stays in main path")
+	t.eq(select_back.card_count(), 25, "explorer shows all levels")
 	# Vault-door image on the level page sends the current level into Vault.
 	app._open_level("level-0001")
-	await process_frame
+	await _wait_level_screen(app)
 	var door_screen = app.level_screen
 	door_screen.instant_animations = true
 	var queue_rect: Rect2 = door_screen.board_view.layout_metrics()["queue_rect"]
@@ -919,13 +945,19 @@ func _test_vault_flow() -> void:
 	t.check(door_screen.run_timer.is_running(), "cancel vault-door warning resumes timer")
 	door_screen._handle_pointer(door_center)
 	door_screen._handle_pointer(door_screen.overlay_view._panel_button_layout(door_screen.overlay_view._confirm_vault_panel_rect())["right_center"])
-	await process_frame
-	t.check(app.current_view != null and app.active_level_id == "", "vault door exits active level")
+	await _wait_level_screen(app)
+	t.check(app.active_level_id == "level-0002", "vault door loads next level in board view")
+	t.check(app.current_view != null and app.current_view == app.level_screen, "vault door does not open Vault screen")
 	t.check(app.progression.is_vaulted("level-0001"), "vault door marks level vaulted")
 	t.check(not app.progression.is_solved("level-0001"), "vault door does not solve level")
 	t.eq(app.progression.vault_count(), 1, "vault count 1")
+	t.eq(app.level_screen.overlay_view.vault_count, 1, "vault count bubble visible on next level")
+	# Top-left Vault on READY/resolved opens Vault screen directly (no timer running).
+	var next_screen = app.level_screen
+	next_screen._handle_pointer(next_screen.overlay_view._hud_vault_center())
+	await process_frame
 	var vault_view = app.current_view
-	t.eq(vault_view.vault_mode, true, "vault door confirm opens vaulted levels screen")
+	t.eq(vault_view.vault_mode, true, "top-left Vault opens vaulted levels screen directly")
 	t.eq(vault_view.card_count(), 1, "vault screen lists vaulted level")
 	t.eq(str(vault_view.display_entry(0)["id"]), "level-0001", "vault card is level-0001")
 	t.eq(vault_view.button_at(vault_view._header_vault_center()), "vault", "Vault screen Vault top-left hit")
@@ -939,7 +971,17 @@ func _test_vault_flow() -> void:
 	await process_frame
 	var select2 = app.current_view
 	t.eq(select2.vault_mode, false, "Levels button returns from Vault to level select")
-	t.eq(select2.card_count(), 22, "main path hides vaulted level")
+	t.eq(select2.card_count(), 25, "explorer keeps vaulted level visible")
+	var vaulted_card_index: int = -1
+	var page_entries: Array = select2.current_page_entries()
+	for i in range(page_entries.size()):
+		if str(page_entries[i]["id"]) == "level-0001":
+			vaulted_card_index = i
+	t.check(vaulted_card_index >= 0, "vaulted level shown in explorer category")
+	if vaulted_card_index >= 0:
+		select2._handle_pointer(select2.card_rect_for_index(vaulted_card_index).get_center())
+		await process_frame
+		t.check(app.current_view == select2 and app.level_screen == null, "vaulted explorer card is not selectable")
 	t.check(select2.button_at(select2._header_vault_center()) == "vault", "level select vault icon hit")
 	t.eq(select2.button_at(select2._header_levels_center()), "levels", "level select Levels icon hit")
 	select2._handle_pointer(select2._header_vault_center())
@@ -947,7 +989,7 @@ func _test_vault_flow() -> void:
 	vault_view = app.current_view
 	t.eq(vault_view.vault_mode, true, "Vault icon opens vaulted levels")
 	vault_view._handle_pointer(vault_view.card_rect_for_index(0).get_center())
-	await process_frame
+	await _wait_level_screen(app)
 	t.eq(app.active_level_id, "level-0001", "vault card opens level")
 	var screen2 = app.level_screen
 	screen2.instant_animations = true
@@ -960,34 +1002,31 @@ func _test_vault_flow() -> void:
 	t.eq(app.progression.vault_count(), 0, "vault count clears after solve")
 	t.eq(screen2.next_level_id, "level-0002", "next level after vault solve")
 	screen2._on_back_pressed()
-	screen2._confirm_forfeit()
 	await process_frame
 	t.check(app.current_view != null and app.active_level_id == "", "win back returns to level select")
 	var select3 = app.current_view
-	t.eq(select3.card_count(), 23, "solved vaulted level back in main path")
+	t.eq(select3.card_count(), 25, "solved vaulted level back in explorer")
 	# Vault from fail overlay on a doomed branch.
-	app._open_level("level-0016")
-	await process_frame
+	app._open_level("level-0023")
+	await _wait_level_screen(app)
 	var fail_screen = app.level_screen
 	fail_screen.instant_animations = true
-	t.check(fail_screen != null, "opened level-0016 for fail vault test")
+	t.check(fail_screen != null, "opened level-0023 for fail vault test")
 	await fail_screen.request_dispatch("v4")
-	t.eq(fail_screen.mode, UI.DOOMED_LOSS, "level-0016 losing move reaches early doom")
+	t.eq(fail_screen.mode, UI.DOOMED_LOSS, "level-0023 losing move reaches early doom")
 	var fail_door_center: Vector2 = fail_screen.board_view.vault_door_rect().get_center()
 	t.check(fail_screen._vault_door_at(fail_door_center), "fail vault-door hit area")
 	t.eq(fail_screen.overlay_view.button_at(fail_screen.overlay_view._hud_vault_center()), "vault", "fail top-bar vault active")
 	fail_screen._handle_pointer(fail_door_center)
-	t.eq(fail_screen.mode, UI.CONFIRM_VAULT, "fail vault-door tap opens forfeit warning")
-	fail_screen._handle_pointer(fail_screen.overlay_view._panel_button_layout(fail_screen.overlay_view._confirm_vault_panel_rect())["right_center"])
-	await process_frame
-	t.check(app.active_level_id == "", "vault from fail exits active level")
-	t.check(app.current_view != null and app.current_view.vault_mode, "fail Vault confirm opens Vault screen")
-	t.check(app.progression.is_vaulted("level-0016"), "fail-overlay vault sets vaulted")
-	t.check(not app.progression.is_solved("level-0016"), "fail-overlay vault not solved")
+	await _wait_level_screen(app)
+	t.eq(app.active_level_id, "level-0024", "vault from fail loads next level")
+	t.check(app.current_view != null and app.current_view == app.level_screen, "fail vault does not open Vault screen")
+	t.check(app.progression.is_vaulted("level-0023"), "fail-overlay vault sets vaulted")
+	t.check(not app.progression.is_solved("level-0023"), "fail-overlay vault not solved")
 	t.eq(app.progression.vault_count(), 1, "vaulted fail level counted")
 	# Top-bar Vault remains active during RESOLVING/AUTO_FINISHING.
 	app._open_level("level-0002")
-	await process_frame
+	await _wait_level_screen(app)
 	var lock_screen = app.level_screen
 	lock_screen.instant_animations = true
 	lock_screen.mode = UI.RESOLVING
@@ -997,13 +1036,12 @@ func _test_vault_flow() -> void:
 	lock_screen._handle_pointer(lock_screen.board_view.vault_door_rect().get_center())
 	t.eq(lock_screen.mode, UI.CONFIRM_VAULT, "vault door during RESOLVING opens warning")
 	lock_screen._handle_pointer(lock_screen.overlay_view._panel_button_layout(lock_screen.overlay_view._confirm_vault_panel_rect())["right_center"])
-	await process_frame
-	await process_frame
-	t.check(app.active_level_id == "", "vault during RESOLVING exits active level")
-	t.check(app.current_view != null and app.current_view.vault_mode, "vault during RESOLVING opens Vault screen")
+	await _wait_level_screen(app)
+	t.eq(app.active_level_id, "level-0003", "vault during RESOLVING loads next level")
+	t.check(app.current_view != null and app.current_view == app.level_screen, "vault during RESOLVING stays in board view")
 	t.check(app.progression.is_vaulted("level-0002"), "vault during RESOLVING marks vaulted")
 	app._open_level("level-0003")
-	await process_frame
+	await _wait_level_screen(app)
 	var auto_screen = app.level_screen
 	auto_screen.instant_animations = true
 	auto_screen.mode = UI.AUTO_FINISHING
@@ -1013,24 +1051,22 @@ func _test_vault_flow() -> void:
 	auto_screen._handle_pointer(auto_screen.board_view.vault_door_rect().get_center())
 	t.eq(auto_screen.mode, UI.CONFIRM_VAULT, "vault door during AUTO_FINISHING opens warning")
 	auto_screen._handle_pointer(auto_screen.overlay_view._panel_button_layout(auto_screen.overlay_view._confirm_vault_panel_rect())["right_center"])
-	await process_frame
-	await process_frame
-	t.check(app.active_level_id == "", "vault during AUTO_FINISHING exits active level")
-	t.check(app.current_view != null and app.current_view.vault_mode, "vault during AUTO_FINISHING opens Vault screen")
+	await _wait_level_screen(app)
+	t.eq(app.active_level_id, "level-0004", "vault during AUTO_FINISHING loads next level")
+	t.check(app.current_view != null and app.current_view == app.level_screen, "vault during AUTO_FINISHING stays in board view")
 	t.check(app.progression.is_vaulted("level-0003"), "vault during AUTO_FINISHING marks vaulted")
-	# Solved levels cannot be vaulted, but the top-left Vault control stays
-	# actionable: warning then opens the Vault screen and preserves the solve.
+	# Solved levels cannot be vaulted; top-left Vault still opens Vault screen
+	# directly because no timer is running.
 	app._open_level("level-0001")
-	await process_frame
+	await _wait_level_screen(app)
 	var solved_screen = app.level_screen
 	solved_screen.instant_animations = true
 	t.check(not solved_screen.vault_available, "solved replay is not vaultable")
 	t.eq(solved_screen.overlay_view.button_at(solved_screen.overlay_view._hud_vault_center()), "vault", "solved replay Vault control still actionable")
+	t.check(not solved_screen._vault_door_at(solved_screen.board_view.vault_door_rect().get_center()), "solved replay hides vault door hit target")
 	solved_screen._handle_pointer(solved_screen.overlay_view._hud_vault_center())
-	t.eq(solved_screen.mode, UI.CONFIRM_VAULT, "solved replay Vault still warns forfeit")
-	solved_screen._handle_pointer(solved_screen.overlay_view._panel_button_layout(solved_screen.overlay_view._confirm_vault_panel_rect())["right_center"])
 	await process_frame
-	t.check(app.current_view != null and app.current_view.vault_mode, "solved replay Vault confirm opens Vault screen")
+	t.check(app.current_view != null and app.current_view.vault_mode, "solved replay Vault opens Vault screen directly")
 	t.check(app.progression.is_solved("level-0001"), "solved level remains solved")
 	t.check(not app.progression.is_vaulted("level-0001"), "solved level not marked vaulted")
 	await _free_screen(app, true)
@@ -1062,15 +1098,15 @@ func _test_all_vaulted_select() -> void:
 	var app = await _spawn_app(save_path)
 	var select_view = app.current_view
 	t.eq(select_view.vault_mode, false, "all-vaulted main select still shows")
-	t.eq(select_view.card_count(), 0, "all-vaulted main path has no cards")
+	t.eq(select_view.card_count(), 25, "explorer keeps all vaulted levels visible")
 	t.eq(select_view.button_at(select_view._header_vault_center()), "vault", "all-vaulted vault button accessible")
 	select_view._handle_pointer(select_view.card_rect_for_index(0).get_center())
 	await process_frame
-	t.check(app.current_view == select_view, "empty all-vaulted main ignores empty grid tap")
+	t.check(app.current_view == select_view and app.level_screen == null, "vaulted cards are not selectable")
 	select_view._handle_pointer(select_view._header_vault_center())
 	await process_frame
 	t.eq(app.current_view.vault_mode, true, "all-vaulted opens Vault screen")
-	t.eq(app.current_view.card_count(), 23, "Vault screen lists all vaulted levels")
+	t.eq(app.current_view.card_count(), 25, "Vault screen lists all vaulted levels")
 	t.eq(app.current_view.button_at(app.current_view._header_vault_center()), "vault", "Vault top-left hit")
 	app.current_view._notification(app.current_view.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame

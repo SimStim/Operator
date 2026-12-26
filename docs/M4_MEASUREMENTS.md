@@ -1,6 +1,6 @@
 # Milestone 4 — Pipeline, content, Vault and scale measurements
 
-> Historical M4 record. M5 (2026-12-25) supersedes the parking layout (single-row 45° terminal), scoring (`scoreVersion = 2`), and campaign count (23 verified levels); see [M5_MEASUREMENTS.md](M5_MEASUREMENTS.md) and [M5_DIFFICULTY_REPORT.md](M5_DIFFICULTY_REPORT.md).
+> Historical M4 record. M5 (2026-12-25) supersedes the parking layout (single-row 45° terminal), scoring (`scoreVersion = 2`), and campaign count (now 25 verified levels after post-M5 re-index; see M5_MEASUREMENTS.md wrap-up); see [M5_MEASUREMENTS.md](M5_MEASUREMENTS.md) and [M5_DIFFICULTY_REPORT.md](M5_DIFFICULTY_REPORT.md).
 
 Date: 2026-12-25. Rules/format unchanged (`rulesVersion = 2`, `schemaVersion = 2`); no gameplay rule changes and all levels re-verified after content addition.
 

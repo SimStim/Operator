@@ -33,7 +33,7 @@ static func _rects_overlap(a: Rect2, b: Rect2, eps: float = 0.01) -> bool:
 
 static func run(t) -> void:
 	t.begin("calibration")
-	t.eq(BoardLayout.QUEUE_TOKEN_DIAMETER, 22.0, "queue tourist diameter is fixed independent of feed length")
+	t.eq(BoardLayout.QUEUE_TOKEN_DIAMETER, 44.0, "queue tourist diameter is fixed independent of feed length")
 	# Frozen vehicle capacity table + loader checks.
 	var types_res: Dictionary = VehicleTypes.load_file("res://data/vehicle_types.json")
 	t.check(bool(types_res.get("ok", false)), "frozen vehicle_types.json loads")
@@ -59,7 +59,7 @@ static func run(t) -> void:
 		var saved_p: int = example.parking_bays
 		example.waiting_slots_count = 1
 		t.check(not ContentBounds.validate_level(example).is_empty(), "rejects W below bound")
-		example.waiting_slots_count = 8
+		example.waiting_slots_count = 17
 		t.check(not ContentBounds.validate_level(example).is_empty(), "rejects W above bound")
 		example.waiting_slots_count = saved_w
 		example.parking_bays = 3
@@ -78,19 +78,21 @@ static func run(t) -> void:
 		var whole := Rect2(Vector2.ZERO, size)
 		for rect_name in ["queue_rect", "waiting_rect", "parking_rect", "garage_rect"]:
 			var r: Rect2 = m[rect_name]
-			t.check(r.size.x > 100.0 and r.size.y > 100.0, "%s %s has positive size" % [label, rect_name])
+			t.check(r.size.x > 100.0 and r.size.y > 40.0, "%s %s has positive size" % [label, rect_name])
 			t.check(whole.encloses(r), "%s %s inside board" % [label, rect_name])
 		t.check(queue_rect.end.y <= waiting_rect.position.y + 0.01, "%s queue before waiting" % label)
 		t.check(waiting_rect.end.y <= parking_rect.position.y + 0.01, "%s waiting before parking" % label)
 		t.check(parking_rect.end.y <= garage_rect.position.y + 0.01, "%s parking before garage" % label)
 		t.check(garage_rect.size.y >= size.y * 0.24, "%s garage retains usable height" % label)
 
-		# Billboard sits in the upper queue area; tourist columns stay below it.
+		# Billboard sits in the upper queue area; tourist columns span the full
+		# queue panel and may continue behind the billboard/vault header.
 		var billboard_rect: Rect2 = BoardLayout.queue_billboard_rect(queue_rect)
 		var tokens_rect: Rect2 = BoardLayout.queue_tokens_rect(queue_rect)
 		t.check(queue_rect.grow(0.01).encloses(billboard_rect), "%s billboard inside queue area" % label)
 		t.check(queue_rect.grow(0.01).encloses(tokens_rect), "%s queue tokens area inside queue panel" % label)
-		t.check(tokens_rect.position.y >= billboard_rect.end.y + 4.0, "%s queue tokens start below billboard/posts" % label)
+		t.check(tokens_rect.position.y <= billboard_rect.position.y + 0.01, "%s queue tokens can extend behind billboard" % label)
+		t.check(tokens_rect.end.y >= billboard_rect.end.y, "%s queue tokens span header height" % label)
 		t.check(billboard_rect.size.y >= 50.0, "%s billboard readable height" % label)
 		t.check(tokens_rect.size.y >= 90.0, "%s queue token area retains usable height" % label)
 

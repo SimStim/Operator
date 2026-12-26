@@ -1,5 +1,7 @@
 Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
 
+> Post-M5 wrap-up note (2026-12-26): the campaign is now 25 verified levels (`level-0001..0025`), re-indexed and redistributed into 5 equal ARPG difficulty tiers (Common/Uncommon/Rare/Epic/Legendary, 5 each) by `baseScore` via `tools/index_levels.php`; the 23-level table below is the historical M5 report before that re-index and the two W10/W16 playtest additions.
+
 # Milestone 5 — Level difficulty report
 
 Active pack: `paid` (priority-selected); levels verified by exact solver (rulesVersion 2). Metrics/proofs regenerated after the post-M5 parallel sweep-cycle workflow (gameplay fields unchanged).
