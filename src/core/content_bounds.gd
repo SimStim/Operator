@@ -1,11 +1,13 @@
 extends RefCounted
-## Frozen content bands for schemaVersion 2 / rulesVersion 2 (Milestone 3).
+## Content bands for schemaVersion 2 / rulesVersion 2.
 ## These bounds gate shipped levels and tooling; they do not affect runtime
 ## rules or level content hashes. Synthetic unit-test fixtures may opt out via
 ## Validator options {"enforce_content_bounds": false}.
+## The global waiting-slot band accepts legacy shipped levels (W 3-6) while new
+## template specs sample overlapping per-tier ranges across 10-30 (TIER_GUIDANCE).
 
 const WAITING_SLOTS_MIN: int = 2
-const WAITING_SLOTS_MAX: int = 16
+const WAITING_SLOTS_MAX: int = 30
 const PARKING_BAYS_MIN: int = 4
 const PARKING_BAYS_MAX: int = 7
 
@@ -24,11 +26,11 @@ const TIER_MAX_REACHABLE_STATES: Dictionary = {
 ## Recommended per-tier design guidance (documented, not hard-rejected beyond
 ## the global bands above).
 const TIER_GUIDANCE: Dictionary = {
-	"common": {"waitingSlots": [2, 4], "parkingBays": [4, 5]},
-	"uncommon": {"waitingSlots": [3, 5], "parkingBays": [4, 5]},
-	"rare": {"waitingSlots": [3, 6], "parkingBays": [4, 6]},
-	"epic": {"waitingSlots": [4, 6], "parkingBays": [5, 7]},
-	"legendary": {"waitingSlots": [4, 7], "parkingBays": [5, 7]},
+	"common": {"waitingSlots": [10, 14], "parkingBays": [4, 5]},
+	"uncommon": {"waitingSlots": [12, 18], "parkingBays": [4, 5]},
+	"rare": {"waitingSlots": [16, 22], "parkingBays": [4, 6]},
+	"epic": {"waitingSlots": [20, 26], "parkingBays": [5, 7]},
+	"legendary": {"waitingSlots": [24, 30], "parkingBays": [5, 7]},
 }
 
 

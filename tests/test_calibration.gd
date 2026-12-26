@@ -59,7 +59,7 @@ static func run(t) -> void:
 		var saved_p: int = example.parking_bays
 		example.waiting_slots_count = 1
 		t.check(not ContentBounds.validate_level(example).is_empty(), "rejects W below bound")
-		example.waiting_slots_count = 17
+		example.waiting_slots_count = 31
 		t.check(not ContentBounds.validate_level(example).is_empty(), "rejects W above bound")
 		example.waiting_slots_count = saved_w
 		example.parking_bays = 3
@@ -101,7 +101,7 @@ static func run(t) -> void:
 		for slot in range(ContentBounds.WAITING_SLOTS_MAX):
 			var wr: Rect2 = BoardLayout.waiting_slot_rect(waiting_rect, ContentBounds.WAITING_SLOTS_MAX, float(m["gap"]), slot)
 			t.check(waiting_rect.encloses(wr), "%s waiting slot %d inside row" % [label, slot])
-			t.check(wr.size.x >= 60.0, "%s waiting slot width >= 60" % label)
+			t.check(wr.size.x >= 30.0, "%s waiting slot width >= 30" % label)
 			for prev in w_rects:
 				t.check(not _rects_overlap(wr, prev), "%s waiting slots do not overlap" % label)
 			w_rects.append(wr)

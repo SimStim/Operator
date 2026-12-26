@@ -587,8 +587,10 @@ func _test_early_doom_fail_overlay() -> void:
 	await process_frame
 	t.eq(Core.canonical_key(level, screen.state), key_before, "frozen loss board ignores dispatch")
 	var layout: Dictionary = screen.overlay_view._panel_button_layout(fail_panel)
-	t.eq(screen.overlay_view.button_at(layout["left_center"]), "", "fail panel has no duplicate Restart button")
+	t.eq(screen.overlay_view.button_at(layout["left_center"]), "", "fail panel has no left-side button")
 	t.eq(screen.overlay_view.button_at(layout["right_center"]), "", "fail panel has no on-screen Back button")
+	t.eq(screen.overlay_view.button_at(screen.overlay_view._fail_restart_center()), "restart", "fail modal Restart active")
+	t.check(screen.overlay_view._fail_restart_radius() > float(screen.overlay_view._metrics()["hud_radius"]), "fail modal Restart icon larger than top-bar icon")
 	t.eq(screen.overlay_view.button_at(screen.overlay_view._hud_restart_center()), "restart", "fail top-bar Restart active")
 	t.eq(screen.overlay_view.button_at(screen.overlay_view._hud_vault_center()), "vault", "fail top-bar Vault active")
 	t.eq(screen.overlay_view.button_at(screen.overlay_view._hud_settings_center()), "settings", "fail top-bar Settings active")
@@ -621,6 +623,12 @@ func _test_deadlock_fail_overlay() -> void:
 	_assert_visual_sync(screen, "deadlock board")
 	var panel: Rect2 = screen.overlay_view._fail_panel_rect()
 	t.check(panel.end.y <= (screen.board_view.layout_metrics()["waiting_rect"] as Rect2).position.y + 1.0, "deadlock fail panel upper-only")
+	t.eq(screen.overlay_view.button_at(screen.overlay_view._fail_restart_center()), "restart", "deadlock modal Restart active")
+	screen._handle_pointer(screen.overlay_view._fail_restart_center())
+	await process_frame
+	t.eq(screen.mode, UI.READY, "deadlock modal Restart returns READY")
+	t.eq(Core.canonical_key(level, screen.state), Core.canonical_key(level, Core.initial_state(level)), "deadlock modal Restart resets core state")
+	_assert_visual_sync(screen, "after modal restart from deadlock")
 	await _free_screen(screen)
 
 

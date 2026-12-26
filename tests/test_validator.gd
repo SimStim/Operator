@@ -190,10 +190,10 @@ static func run(t) -> void:
 	t.check(not bool(w_low_val["ok"]), "rejects waitingSlots below frozen band")
 	t.check("\n".join(w_low_val["errors"]).find("waitingSlots 1 is outside") >= 0, "waitingSlots lower bound error message")
 	var w_high: Dictionary = raw.duplicate(true)
-	w_high["waitingSlots"] = 17
+	w_high["waitingSlots"] = 31
 	var w_high_val: Dictionary = Validator.validate_dict(w_high, caps, bounds_opts)
-	t.check(not bool(w_high_val["ok"]), "rejects waitingSlots above frozen band")
-	t.check("\n".join(w_high_val["errors"]).find("waitingSlots 17 is outside") >= 0, "waitingSlots upper bound error message")
+	t.check(not bool(w_high_val["ok"]), "rejects waitingSlots above content band")
+	t.check("\n".join(w_high_val["errors"]).find("waitingSlots 31 is outside") >= 0, "waitingSlots upper bound error message")
 
 	var duplicate_vehicle_id: Dictionary = raw.duplicate(true)
 	duplicate_vehicle_id["vehicles"][1]["id"] = "v0"

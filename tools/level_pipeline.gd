@@ -30,11 +30,11 @@ const STRUCTURAL_OPTS: Dictionary = {
 }
 
 const TIER_DEFAULTS: Dictionary = {
-	"common": {"waitingSlots": 3, "parkingBays": 4},
-	"uncommon": {"waitingSlots": 4, "parkingBays": 4},
-	"rare": {"waitingSlots": 4, "parkingBays": 5},
-	"epic": {"waitingSlots": 5, "parkingBays": 5},
-	"legendary": {"waitingSlots": 5, "parkingBays": 6},
+	"common": {"waitingSlots": [10, 14], "parkingBays": 4},
+	"uncommon": {"waitingSlots": [12, 18], "parkingBays": 4},
+	"rare": {"waitingSlots": [16, 22], "parkingBays": 5},
+	"epic": {"waitingSlots": [20, 26], "parkingBays": 5},
+	"legendary": {"waitingSlots": [24, 30], "parkingBays": 6},
 }
 
 
@@ -50,6 +50,34 @@ static func _next(rng: Array) -> int:
 	if int(rng[0]) == 0:
 		rng[0] = 1
 	return int(rng[0])
+
+
+static func _resolve_waiting_slots(value: Variant, seed: int) -> int:
+	## `value` is either an integer or an inclusive [min, max] range. Ranges are
+	## sampled deterministically from the candidate seed so regeneration and
+	## PHP seed attempts are reproducible.
+	if typeof(value) == TYPE_ARRAY:
+		var bounds: Array = value
+		if bounds.is_empty():
+			return 0
+		var lo: int = int(bounds[0])
+		var hi: int = int(bounds[1]) if bounds.size() > 1 else lo
+		if hi < lo:
+			var swap: int = lo
+			lo = hi
+			hi = swap
+		if hi == lo:
+			return lo
+		var rng: Array = [seed % 2147483647]
+		if int(rng[0]) <= 0:
+			rng[0] = 1
+		return lo + (_next(rng) % (hi - lo + 1))
+	if typeof(value) == TYPE_DICTIONARY:
+		var dict: Dictionary = value
+		var lo2: int = int(dict.get("min", dict.get("minWaitingSlots", 0)))
+		var hi2: int = int(dict.get("max", dict.get("maxWaitingSlots", lo2)))
+		return _resolve_waiting_slots([lo2, hi2], seed)
+	return int(value)
 
 
 static func _tourist_sequence(color_counts: Dictionary, colors: Array, strategy: String, seed: int) -> Array[String]:
@@ -170,8 +198,8 @@ static func build_template_data(spec: Dictionary, caps: Dictionary, seed: int) -
 			pattern.append(q)
 
 	var tier: String = str(spec.get("tier", "uncommon"))
-	var defaults: Dictionary = TIER_DEFAULTS.get(tier, {"waitingSlots": 4, "parkingBays": 4})
-	var waiting_slots: int = int(spec.get("waitingSlots", defaults["waitingSlots"]))
+	var defaults: Dictionary = TIER_DEFAULTS.get(tier, {"waitingSlots": [10, 14], "parkingBays": 4})
+	var waiting_slots: int = _resolve_waiting_slots(spec.get("waitingSlots", defaults["waitingSlots"]), seed)
 	var parking_bays: int = int(spec.get("parkingBays", defaults["parkingBays"]))
 	var garage_cfg: Dictionary = spec.get("garage", {})
 	var gw: int = int(garage_cfg.get("width", 1000))

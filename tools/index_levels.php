@@ -18,6 +18,13 @@ declare(strict_types=1);
  */
 
 const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+const TIER_WAITING_SLOT_RANGES = [
+    'common' => [10, 14],
+    'uncommon' => [12, 18],
+    'rare' => [16, 22],
+    'epic' => [20, 26],
+    'legendary' => [24, 30],
+];
 
 $root = dirname(__DIR__);
 $levelsDir = $root . '/data/levels';
@@ -220,8 +227,12 @@ if (is_file($specsPath)) {
             }
             $specId = (string)($spec['id'] ?? '');
             if (isset($oldToNew[$specId])) {
+                $newTier = $oldToNew[$specId]['newTier'];
                 $spec['id'] = $oldToNew[$specId]['newId'];
-                $spec['tier'] = $oldToNew[$specId]['newTier'];
+                $spec['tier'] = $newTier;
+                if (isset(TIER_WAITING_SLOT_RANGES[$newTier])) {
+                    $spec['waitingSlots'] = TIER_WAITING_SLOT_RANGES[$newTier];
+                }
             }
         }
         unset($spec);

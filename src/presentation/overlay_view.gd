@@ -8,6 +8,7 @@ const AssetArt = preload("res://src/presentation/asset_art.gd")
 const UI = preload("res://src/presentation/ui_state.gd")
 
 const VAULT_WARNING_TEXT: String = "Entering the Vault will forfeit the current level."
+const OUT_OF_MOVES_TEXT: String = "Out of valid moves"
 const GODOT_LICENSE_TITLE: String = "Godot Engine — MIT License"
 const GODOT_LICENSE_TEXT: String = """Copyright (c) 2014-present Godot Engine contributors.
 Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
@@ -397,6 +398,18 @@ func _fail_panel_rect() -> Rect2:
 	return Rect2(margin + w * 0.04, top_bar + margin * 0.25 + 4.0, panel_w, panel_h)
 
 
+func _fail_restart_radius() -> float:
+	var panel: Rect2 = _fail_panel_rect()
+	var hud_r: float = float(_metrics()["hud_radius"])
+	var panel_r: float = minf(panel.size.y * 0.20, panel.size.x * 0.085)
+	return maxf(panel_r, hud_r * 1.35)
+
+
+func _fail_restart_center() -> Vector2:
+	var panel: Rect2 = _fail_panel_rect()
+	return Vector2(panel.get_center().x, panel.position.y + panel.size.y * 0.69)
+
+
 func _win_panel_rect() -> Rect2:
 	var m: Dictionary = _metrics()
 	var w: float = float(m["w"])
@@ -482,6 +495,8 @@ func button_at(pos: Vector2) -> String:
 			var hud_fail: String = _hud_action_at(pos)
 			if hud_fail != "":
 				return hud_fail
+			if _hud_button_rect(_fail_restart_center(), _fail_restart_radius() * 1.2).has_point(pos):
+				return "restart"
 		UI.CONFIRM_FORFEIT:
 			if modal_hud_enabled:
 				var hud_mode_confirm: String = _hud_action_at(pos)
@@ -573,7 +588,7 @@ func _draw() -> void:
 				_draw_win()
 			_draw_hud(true)
 		UI.DEADLOCK_LOSS, UI.DOOMED_LOSS:
-			_draw_fail(mode == UI.DEADLOCK_LOSS)
+			_draw_fail()
 			_draw_hud(true)
 		UI.CONFIRM_FORFEIT:
 			_draw_confirm()
@@ -615,15 +630,17 @@ func _draw_hud(active: bool) -> void:
 	_draw_icon_button(_hud_settings_center(), r, "settings", alpha)
 
 
-func _draw_fail(is_deadlock: bool) -> void:
+func _draw_fail() -> void:
 	var panel: Rect2 = _fail_panel_rect()
 	_draw_box(panel, Color(Palette.PANEL, 0.97), Palette.WHITE, 16, 3)
-	var icon_center: Vector2 = panel.get_center()
-	var icon_r: float = min(panel.size.y * 0.32, panel.size.x * 0.08)
-	if is_deadlock:
-		_draw_deadlock_icon(icon_center, icon_r, Palette.WHITE)
-	else:
-		_draw_doom_icon(icon_center, icon_r, Palette.WHITE)
+	var font: Font = ThemeDB.fallback_font
+	if font != null:
+		var text_size: int = int(clampf(panel.size.y * 0.115, float(Palette.BODY_FONT_SIZE), 34.0))
+		var text_w: float = font.get_string_size(OUT_OF_MOVES_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x
+		draw_string(font,
+			Vector2(panel.get_center().x - text_w * 0.5, panel.position.y + panel.size.y * 0.34 + float(text_size) * 0.34),
+			OUT_OF_MOVES_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, Palette.WHITE)
+	_draw_icon_button(_fail_restart_center(), _fail_restart_radius(), "restart", 1.0)
 
 
 func _draw_confirm() -> void:
@@ -1166,25 +1183,4 @@ func _draw_warning_icon(c: Vector2, r: float, color: Color) -> void:
 	draw_circle(c + Vector2(0.0, r * 0.50), max(1.6, w * 0.58), color)
 
 
-func _draw_deadlock_icon(c: Vector2, r: float, color: Color) -> void:
-	var w: float = max(2.2, r * 0.18)
-	# Jammed bay: outer bay + two car blocks packed inside.
-	draw_rect(Rect2(c - Vector2(r * 0.95, r * 0.78), Vector2(r * 1.90, r * 1.56)), color, false, w)
-	var car_w: float = r * 1.18
-	var car_h: float = r * 0.38
-	draw_rect(Rect2(c + Vector2(-car_w * 0.5, -r * 0.50), Vector2(car_w, car_h)), color, true)
-	draw_rect(Rect2(c + Vector2(-car_w * 0.5, -r * 0.04), Vector2(car_w, car_h)), color, true)
-	draw_rect(Rect2(c + Vector2(-car_w * 0.5, r * 0.42), Vector2(car_w, car_h)), color, true)
 
-
-func _draw_doom_icon(c: Vector2, r: float, color: Color) -> void:
-	var w: float = max(2.5, r * 0.20)
-	var pts := PackedVector2Array([
-		c + Vector2(0.0, -r * 0.95),
-		c + Vector2(r * 0.90, 0.0),
-		c + Vector2(0.0, r * 0.95),
-		c + Vector2(-r * 0.90, 0.0),
-	])
-	draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), color, w, true)
-	draw_line(c + Vector2(-r * 0.34, -r * 0.34), c + Vector2(r * 0.34, r * 0.34), color, w, true)
-	draw_line(c + Vector2(r * 0.34, -r * 0.34), c + Vector2(-r * 0.34, r * 0.34), color, w, true)

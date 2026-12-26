@@ -21,6 +21,9 @@ declare(strict_types=1);
  *   --specs=PATH         Spec templates file (default tools/campaign_specs.json)
  *   --seed=N             Starting seed (random when omitted)
  *   --attempts=N         Max seed attempts per level (default 20)
+ *   --min-waiting-slots=N
+ *                        Raise every candidate's waitingSlots to at least N
+ *                        (template range: 10..30)
  *   --godot=PATH         Godot 4.8 binary (default $GODOT or auto-detect)
  *   --help               Show this help
  *
@@ -29,6 +32,13 @@ declare(strict_types=1);
  */
 
 const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+const TIER_DEFAULT_WAITING_SLOTS = [
+    'common' => [10, 14],
+    'uncommon' => [12, 18],
+    'rare' => [16, 22],
+    'epic' => [20, 26],
+    'legendary' => [24, 30],
+];
 
 $root = dirname(__DIR__);
 $levelsDir = $root . '/data/levels';
@@ -47,6 +57,9 @@ Options:
   --specs=PATH        Specs template file (default tools/campaign_specs.json)
   --seed=N            Starting seed (random when omitted)
   --attempts=N        Max attempts per level (default 20)
+  --min-waiting-slots=N
+                      Raise every candidate's waitingSlots to at least N
+                      (template range: 10..30)
   --godot=PATH        Godot 4.8 binary (default \$GODOT or auto-detect)
   --help              Show this help
 
@@ -62,6 +75,7 @@ function parse_cli(array $argv): array {
         'specs' => null,
         'seed' => null,
         'attempts' => 20,
+        'min-waiting-slots' => null,
         'godot' => null,
     ];
     $positional = [];
@@ -101,6 +115,19 @@ function parse_cli(array $argv): array {
     if ($opts['tier'] !== null && !in_array($opts['tier'], TIERS, true)) {
         fwrite(STDERR, "Invalid --tier: {$opts['tier']}\n");
         usage();
+    }
+    if ($opts['min-waiting-slots'] !== null) {
+        $rawMin = (string)$opts['min-waiting-slots'];
+        if (preg_match('/^\d+$/', $rawMin) !== 1) {
+            fwrite(STDERR, "Invalid --min-waiting-slots: {$rawMin}\n");
+            usage();
+        }
+        $minWaiting = (int)$rawMin;
+        if ($minWaiting < 10 || $minWaiting > 30) {
+            fwrite(STDERR, "Invalid --min-waiting-slots: must be between 10 and 30 (template waiting-slot range)\n");
+            usage();
+        }
+        $opts['min-waiting-slots'] = $minWaiting;
     }
     return $opts;
 }
@@ -280,6 +307,23 @@ try {
             }
             $tempId = sprintf('candidate-%d-%d-%d', getmypid(), $attemptCounter, $attempt);
             $spec = $template;
+            if ($opts['min-waiting-slots'] !== null) {
+                $tier = (string)($template['tier'] ?? 'uncommon');
+                $currentWaiting = array_key_exists('waitingSlots', $template)
+                    ? $template['waitingSlots']
+                    : (TIER_DEFAULT_WAITING_SLOTS[$tier] ?? [10, 30]);
+                $minWaiting = (int)$opts['min-waiting-slots'];
+                if (is_array($currentWaiting)) {
+                    $lo = (int)($currentWaiting[0] ?? $minWaiting);
+                    $hi = (int)($currentWaiting[1] ?? $lo);
+                    if ($hi < $lo) {
+                        [$lo, $hi] = [$hi, $lo];
+                    }
+                    $spec['waitingSlots'] = [max($lo, $minWaiting), max($hi, $minWaiting)];
+                } else {
+                    $spec['waitingSlots'] = max((int)$currentWaiting, $minWaiting);
+                }
+            }
             $spec['id'] = $tempId;
             $spec['title'] = (string)($template['title'] ?? 'Generated Level') . ' (gen ' . $seed . ')';
             $spec['seed'] = $seed;
