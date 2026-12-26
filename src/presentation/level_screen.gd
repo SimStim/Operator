@@ -48,9 +48,10 @@ var _auto_play_active: bool = false
 var _demo_playback_serial: int = 0
 var _demo_idle_elapsed: float = 0.0
 const PASS_WAVE_SECONDS: float = 0.16
-const BOARDING_FLIGHT_SECONDS: float = 0.24
-const REFILL_FLIGHT_SECONDS: float = 0.16
+const BOARDING_FLIGHT_SECONDS: float = 0.72
+const REFILL_FLIGHT_SECONDS: float = 0.48
 const DEMO_HIGHLIGHT_SECONDS: float = 0.65
+const AUTO_RESOLVE_SPEED_MULTIPLIER: float = 3.0
 
 var _dispatch_queue: Array = []  # kept empty; actions apply immediately (non-blocking workflow)
 var _dispatch_processing: bool = false
@@ -1392,7 +1393,7 @@ func _run_vehicle_dispatch_job(vid: String, idx: int, followup_entry: Dictionary
 		var exit_distance: float = _garage_exit_travel_distance(vv, vec)
 		var out_pos: Vector2 = vv.position + vec * exit_distance
 		var exit_tween: Tween = _make_tween()
-		exit_tween.tween_property(vv, "position", out_pos, _garage_exit_duration(vv, vec, max(0.05, animation_speed_scale))).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		exit_tween.tween_property(vv, "position", out_pos, _garage_exit_duration(vv, vec, _anim_speed())).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		await exit_tween.finished
 		if gen != _animation_generation:
 			return
@@ -1434,15 +1435,15 @@ func _run_vehicle_dispatch_job(vid: String, idx: int, followup_entry: Dictionary
 	if not await _wait_for_lane_arrival(vid, gen):
 		return
 	_arrivals_in_flight += 1
-	var tscale: float = max(0.05, animation_speed_scale)
+	var tscale: float = _anim_speed()
 	var lane_dist: float = max(1.0, start_center.distance_to(approach_center))
-	var lane_time: float = clampf(lane_dist / 520.0, 0.18, 0.72) / tscale
+	var lane_time: float = clampf(lane_dist / 1040.0, 0.09, 0.36) / tscale
 	var lane_tween: Tween = _make_tween()
 	lane_tween.tween_property(vv, "position", approach_center - target_size * 0.5, lane_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	await lane_tween.finished
 	if gen != _animation_generation:
 		return
-	var park_time: float = 0.26 / tscale
+	var park_time: float = 0.13 / tscale
 	var park_tween: Tween = _make_tween()
 	park_tween.set_parallel(true)
 	park_tween.tween_property(vv, "position", target_center - target_size * 0.5, park_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1503,12 +1504,12 @@ func _run_vehicle_departure_job(vid: String, cycle: int) -> void:
 	var back_dir := Vector2(cos(deg_to_rad(45.0)), sin(deg_to_rad(45.0)))
 	var reverse_dist: float = max(0.0, (lane_y - center.y) / max(0.001, back_dir.y))
 	var lane_center: Vector2 = center + back_dir * reverse_dist
-	var tscale: float = max(0.05, animation_speed_scale)
-	var rev_time: float = clampf(reverse_dist / 420.0, 0.16, 0.5) / tscale
-	var turn_time: float = 0.18 / tscale
+	var tscale: float = _anim_speed()
+	var rev_time: float = clampf(reverse_dist / 840.0, 0.08, 0.25) / tscale
+	var turn_time: float = 0.09 / tscale
 	var out_center := Vector2(-vv.size.x * 0.85 - 40.0, lane_center.y)
 	var drive_dist: float = max(1.0, lane_center.distance_to(out_center))
-	var drive_time: float = max(0.22, drive_dist / 520.0) / tscale
+	var drive_time: float = max(0.11, drive_dist / 1040.0) / tscale
 	var tw: Tween = _make_tween()
 	tw.tween_property(vv, "position", lane_center - vv.size * 0.5, rev_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(vv, "rotation", deg_to_rad(180.0), turn_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
@@ -1549,10 +1550,9 @@ func _garage_exit_travel_distance(vv: Control, vec: Vector2) -> float:
 
 
 func _garage_exit_duration(vv: Control, vec: Vector2, time_scale: float) -> float:
-	# Match the blocked-bump drive speed (420 logical px/s, QUAD EASE_IN) so a
-	# departing bus accelerates out of the garage at the same feel.
+	# Halved garage-exit timing (840 logical px/s, QUAD EASE_IN).
 	var dist: float = _garage_exit_travel_distance(vv, vec)
-	return max(0.12, dist / 420.0) / max(0.05, time_scale)
+	return max(0.06, dist / 840.0) / max(0.05, time_scale)
 
 
 func _exit_demo() -> void:
@@ -1781,7 +1781,7 @@ func request_hint() -> Dictionary:
 func _animate_frank_quip(serial: int) -> void:
 	if overlay_view == null:
 		return
-	var tscale: float = max(0.05, animation_speed_scale)
+	var tscale: float = _anim_speed()
 	var tw: Tween = _make_tween()
 	tw.tween_property(overlay_view, "frank_progress", 1.0, 0.14 / tscale).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await tw.finished
@@ -1861,7 +1861,7 @@ func _request_vault() -> void:
 	overlay_view.queue_redraw()
 	board_view.queue_redraw()
 	if not instant_animations:
-		var tscale: float = max(0.05, animation_speed_scale)
+		var tscale: float = _anim_speed()
 		var tw: Tween = _make_tween()
 		tw.set_parallel(true)
 		tw.tween_property(overlay_view, "vault_progress", 1.0, 0.55 / tscale).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -1996,7 +1996,7 @@ func _play_blocked_bump(vehicle_id: String) -> void:
 	if instant_animations:
 		_feedback_busy = false
 		return
-	var tscale: float = max(0.05, animation_speed_scale)
+	var tscale: float = _anim_speed()
 	var move_time: float = clampf(bump_dist / 420.0, 0.08, 0.35) / tscale
 	# Phase 1: the tapped bus drives forward to exact contact. The blocker must
 	# stay still until it is actually bumped.
@@ -2048,7 +2048,7 @@ func _play_parking_full(vehicle_id: String) -> void:
 		return
 	var base_pos: Vector2 = vv.position
 	var nudge: Vector2 = Vector2(0.0, -22.0)
-	var tscale2: float = max(0.05, animation_speed_scale)
+	var tscale2: float = _anim_speed()
 	var tween: Tween = _make_tween()
 	tween.tween_property(vv, "position", base_pos + nudge, 0.08 / tscale2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(vv, "position", base_pos, 0.12 / tscale2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -2173,7 +2173,7 @@ func _run_board_token_job(slot: int, color: String, target_center: Vector2, dela
 	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot)
 	if slot_rect.size.x <= 0.0:
 		return
-	var tscale: float = max(0.05, animation_speed_scale)
+	var tscale: float = _anim_speed()
 	var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
 	var token: Control = TouristToken.new()
 	token.color_id = color
@@ -2221,7 +2221,7 @@ func _run_refill_token_job(slot: int, color: String, source_center: Vector2, del
 	var slot_rect: Rect2 = board_view.waiting_slot_rect(slot)
 	if slot_rect.size.x <= 0.0:
 		return
-	var tscale: float = max(0.05, animation_speed_scale)
+	var tscale: float = _anim_speed()
 	var d: float = min(slot_rect.size.x, slot_rect.size.y) * 0.72
 	var token: Control = TouristToken.new()
 	token.color_id = color
@@ -2281,10 +2281,17 @@ func _place_vehicle_in_garage(vv: Control, vehicle_index: int) -> void:
 	vv.scale = Vector2.ONE
 	vv.queue_redraw()
 
+func _anim_speed() -> float:
+	var speed: float = animation_speed_scale
+	if mode == UI.AUTO_FINISHING:
+		speed *= AUTO_RESOLVE_SPEED_MULTIPLIER
+	return maxf(0.05, speed)
+
+
 func _wait(seconds: float) -> void:
 	if instant_animations:
 		return
-	var remaining: float = seconds / max(0.05, animation_speed_scale)
+	var remaining: float = seconds / _anim_speed()
 	var gen: int = _animation_generation
 	while remaining > 0.0 and is_inside_tree() and gen == _animation_generation:
 		if _animations_paused:
