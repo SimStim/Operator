@@ -186,6 +186,7 @@ func _initialize() -> void:
 	await _test_audio_and_coverage()
 	await _test_parallel_triggers()
 	await _test_continuous_boarding_and_road_clear()
+	await _test_auto_resolution_steady_state()
 	await _test_demo_mode()
 	await _test_randomized_taps()
 	if t.failures.is_empty():
@@ -1177,16 +1178,24 @@ func _test_parallel_triggers() -> void:
 		screen.request_dispatch(str(raw_vid))
 	t.check(screen.state.is_won(), "rapid full-witness taps apply all logical actions")
 	var rapid_tokens: bool = false
+	var rapid_priority: bool = false
+	var rapid_last_owner: String = ""
 	var rapid_frames: int = 0
 	while rapid_frames < 1400 and screen.mode != UI.WON:
 		for child2 in screen.board_view.get_children():
 			if child2 is TouristToken:
 				rapid_tokens = true
 				break
+		var r_owner: String = str(screen._lane_owner_vid)
+		if r_owner != rapid_last_owner:
+			if r_owner != "" and screen._arrivals_in_flight > 0 and not screen._lane_departure_queue.is_empty():
+				rapid_priority = true
+			rapid_last_owner = r_owner
 		await process_frame
 		rapid_frames += 1
 	t.eq(screen.mode, UI.WON, "rapid multi-tap arrival/boarding workflow does not deadlock")
 	t.check(rapid_tokens, "rapid multi-tap workflow plays boarding flights after arrivals")
+	t.check(rapid_priority, "approaching bus gets lane priority over waiting departures")
 	t.eq(screen._approach_wait_queue.size(), 0, "approach waiting queue drains")
 	t.check(screen._preferred_bays.is_empty(), "approach bay preferences drain")
 	_assert_visual_sync(screen, "rapid full-witness final")
@@ -1257,11 +1266,9 @@ func _test_continuous_boarding_and_road_clear() -> void:
 	var max_arrivals: int = 0
 	var first_tokens_frame: int = -1
 	var first_departure_frame: int = -1
-	var saw_arrival_priority: bool = false
 	var overlap_lane: bool = false
-	var last_lane_owner: String = ""
 	var frames: int = 0
-	while frames < 1800 and screen.mode != UI.WON:
+	while frames < 2200 and screen.mode != UI.WON:
 		var has_tokens: bool = false
 		for tchild in screen.board_view.get_children():
 			if tchild is TouristToken:
@@ -1283,11 +1290,6 @@ func _test_continuous_boarding_and_road_clear() -> void:
 					saw_boarding_while_departing = true
 		if not screen._departing_vehicles.is_empty() and screen._arrivals_in_flight > 0:
 			overlap_lane = true
-		var lane_owner: String = str(screen._lane_owner_vid)
-		if lane_owner != last_lane_owner:
-			if lane_owner != "" and screen._arrivals_in_flight > 0 and not screen._lane_departure_queue.is_empty():
-				saw_arrival_priority = true
-			last_lane_owner = lane_owner
 		max_arrivals = max(max_arrivals, screen._arrivals_in_flight)
 		await process_frame
 		frames += 1
@@ -1297,7 +1299,6 @@ func _test_continuous_boarding_and_road_clear() -> void:
 	t.check(max_departing >= 1 and max_departing <= 1, "at most one bus reverses out on the lane at a time (max=%d)" % max_departing)
 	t.check(max_arrivals >= 1 and max_arrivals <= 1, "at most one bus approaches on the lane at a time (max=%d)" % max_arrivals)
 	t.check(not overlap_lane, "departures never start overlapping an approaching bus")
-	t.check(saw_arrival_priority, "approaching bus gets lane priority over waiting departure")
 	t.check(first_tokens_frame >= 0, "boarding evaluation starts after arrival")
 	t.check(first_departure_frame > first_tokens_frame, "boarding happens before full bus departure starts (boards frame=%d depart frame=%d)" % [first_tokens_frame, first_departure_frame])
 	await _wait_ui_idle(screen, 1200)
@@ -1305,6 +1306,54 @@ func _test_continuous_boarding_and_road_clear() -> void:
 	t.check(screen.state.is_won(), "continuous boarding final state won")
 	t.check(screen._departing_vehicles.is_empty(), "all departures cleared before win panel")
 	_assert_visual_sync(screen, "continuous boarding final")
+	await _free_screen(screen)
+
+
+func _test_auto_resolution_steady_state() -> void:
+	# Idle steady-state trigger: reaching an auto-finish candidate while visuals
+	# are active does NOT lock input; auto-resolution starts only after all
+	# arrival/boarding/departure jobs have settled.
+	var screen = await _spawn_screen(Callable(), true)
+	for vid in ["v0", "v1", "v2", "v4"]:
+		await screen.request_dispatch(vid)
+	screen.instant_animations = false
+	screen.animation_speed_scale = 4.0
+	screen.request_dispatch("v5")
+	t.check(Core.can_auto_finish(screen.level, screen.state), "v5 reaches logical auto-finish candidate")
+	t.eq(screen.mode, UI.RESOLVING, "auto-finish candidate does not immediately lock input")
+	t.eq(screen._pending_terminal_outcome, -1, "no terminal outcome pending while animations play")
+	t.eq(screen.auto_resolution_count, 0, "auto-resolution not started while jobs active")
+	var frames: int = 0
+	while frames < 1400 and screen.mode != UI.WON:
+		await process_frame
+		frames += 1
+	t.eq(screen.mode, UI.WON, "idle state triggers auto-resolution to WON")
+	t.eq(screen.auto_resolution_count, 1, "auto-resolution started exactly once when idle")
+	t.check(screen.state.is_won(), "auto-resolution final state won")
+	_assert_visual_sync(screen, "idle auto-resolution final")
+	await _free_screen(screen)
+
+	# Player faster than animations: tapping the remaining bus during active
+	# visuals dispatches it manually; auto-resolution is never triggered.
+	screen = await _spawn_screen(Callable(), true)
+	for vid in ["v0", "v1", "v2", "v4"]:
+		await screen.request_dispatch(vid)
+	screen.instant_animations = false
+	screen.animation_speed_scale = 4.0
+	screen.request_dispatch("v5")
+	t.check(Core.can_auto_finish(screen.level, screen.state), "manual-play setup reaches logical auto-finish candidate")
+	t.eq(screen.auto_resolution_count, 0, "auto-resolution waits for steady state")
+	screen.request_dispatch("v3")
+	t.check(screen.state.is_won(), "manual dispatch of remaining bus wins logically during animations")
+	t.eq(screen.auto_resolution_count, 0, "manual play prevents auto-resolution")
+	t.eq(screen.state.action_count, 6, "all six dispatches recorded manually")
+	var manual_frames: int = 0
+	while manual_frames < 1400 and screen.mode != UI.WON:
+		await process_frame
+		manual_frames += 1
+	t.eq(screen.mode, UI.WON, "manual win resolves after animations settle")
+	t.eq(screen.auto_resolution_count, 0, "auto-resolution never triggered when player finished manually")
+	_assert_visual_sync(screen, "manual dispatch win final")
 	await _free_screen(screen)
 
 

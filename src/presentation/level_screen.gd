@@ -393,6 +393,7 @@ func _cancel_confirm() -> void:
 	_resume_animations()
 	overlay_view.set_mode(mode)
 	_refresh_overlay_result()
+	_maybe_start_auto_resolution()
 
 
 func _confirm_forfeit() -> void:
@@ -444,6 +445,7 @@ func _close_settings() -> void:
 	overlay_view.set_mode(mode)
 	if mode == UI.WON or mode == UI.DEADLOCK_LOSS or mode == UI.DOOMED_LOSS:
 		_refresh_overlay_result()
+	_maybe_start_auto_resolution()
 
 
 func _toggle_setting(key: String) -> void:
